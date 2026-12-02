@@ -1,6 +1,14 @@
 import { tableHistoryManager } from "./history";
 import { setColumnWidth, getTableCells, getTableInfo, getRowAndColumn } from "./structure";
-import { fixedSizeInPixels, PX_PER_MM, render } from "./table-renderer";
+import {
+  fixedSizeInPixels,
+  isFlexibleSize,
+  MIN_COLUMN_WIDTH_PX,
+  MIN_ROW_HEIGHT_PX,
+  PX_PER_MM,
+  render,
+} from "./table-renderer";
+import { getColumnWidths, getRowHeights, getSpan } from "./table-model";
 import { hostCellOf } from "./current-table";
 import {
   showResizeBoundaryHighlight,
@@ -17,8 +25,33 @@ interface DragState {
   startY: number;
   originalValue: string;
   hasStartedOperation: boolean;
-  baseDimension?: number; // Store the original width/height for "hug" values
+  // The track's drawn size, in px, when the drag began; the drag adds to this.
+  baseSize: number;
+  // The largest size, in px, the drag may give the track (see growthLimit).
+  limit: number;
+  // Whether reaching the limit makes the track "fill" (see snapsToFill).
+  fillsAtLimit: boolean;
+  // Screen pixels per CSS pixel when the drag began (see screenScale).
+  screenScale: number;
 }
+
+const IDLE_DRAG_STATE: DragState = {
+  isDragging: false,
+  dragType: null,
+  targetElement: null,
+  targetIndex: -1,
+  startX: 0,
+  startY: 0,
+  originalValue: "",
+  hasStartedOperation: false,
+  baseSize: 0,
+  limit: 0,
+  fillsAtLimit: false,
+  screenScale: 1,
+};
+
+// The smallest a drag makes a column, narrower than a "fill" column's floor.
+const MIN_DRAGGED_COLUMN_WIDTH_PX = 50;
 
 interface ResizeInfo {
   type: "row" | "column";
@@ -37,22 +70,103 @@ function formatMm(px: number): string {
   return `${mm.toFixed(1)}mm`;
 }
 
+/**
+ * How many screen pixels one of the table's CSS pixels covers. A host may zoom
+ * the page with a CSS transform (Bloom does), which scales every rect and every
+ * pointer movement but not the sizes the table stores. 1 where the table has no
+ * layout to measure.
+ */
+function screenScale(table: HTMLElement): number {
+  const cssWidth = table.offsetWidth;
+  return cssWidth > 0 ? table.getBoundingClientRect().width / cssWidth : 1;
+}
+
+function trackSizes(table: HTMLElement, type: "row" | "column"): string[] {
+  return type === "column" ? getColumnWidths(table) : getRowHeights(table);
+}
+
+/**
+ * The size, in CSS px, a track is drawn at. The grid's computed template gives
+ * every track's used size, unscaled; where it doesn't (a test DOM with no
+ * layout), a cell lying in that track alone, then the stored size.
+ */
+function measureTrack(
+  table: HTMLElement,
+  type: "row" | "column",
+  index: number,
+  scale: number,
+): number {
+  const sizes = trackSizes(table, type);
+  const style = getComputedStyle(table);
+  const used = (type === "column" ? style.gridTemplateColumns : style.gridTemplateRows)
+    .trim()
+    .split(/\s+/);
+  if (used.length === sizes.length && used.every((token) => /^\d+(\.\d+)?px$/.test(token))) {
+    return parseFloat(used[index]);
+  }
+  for (const cell of getTableCells(table)) {
+    if (cell.classList.contains("bloom-skip")) continue;
+    const span = getSpan(cell);
+    if ((type === "column" ? span.x : span.y) !== 1) continue;
+    const { row, column } = getRowAndColumn(table, cell);
+    if ((type === "column" ? column : row) !== index) continue;
+    const rect = cell.getBoundingClientRect();
+    const size = (type === "column" ? rect.width : rect.height) / scale;
+    if (size > 0) return size;
+  }
+  return fixedSizeInPixels(sizes[index]) ?? (type === "column" ? 100 : 30);
+}
+
+/**
+ * The largest size, in px, a drag may give a track: what the table has, less the
+ * gaps, the other fixed tracks' stored sizes, and the floor each "fill" or "hug"
+ * track keeps (none in a nested table, whose tracks have no floor). A bigger
+ * track would push the tracks past the table's outline, where the renderer
+ * would have to shrink the others to fit.
+ */
+function growthLimit(
+  table: HTMLElement,
+  type: "row" | "column",
+  index: number,
+  scale: number,
+): number {
+  const sizes = trackSizes(table, type);
+  const rect = table.getBoundingClientRect();
+  const style = getComputedStyle(table);
+  // The gap as laid out, which includes one set only through --gap.
+  const gap = parseFloat(type === "column" ? style.columnGap : style.rowGap) || 0;
+  const floor = hostCellOf(table) ? 0 : type === "column" ? MIN_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
+  let space = (type === "column" ? rect.width : rect.height) / scale - gap * (sizes.length - 1);
+  sizes.forEach((size, i) => {
+    if (i === index) return;
+    const px = fixedSizeInPixels(size);
+    if (px !== null) space -= px;
+    else if (isFlexibleSize(size)) space -= floor;
+  });
+  return space;
+}
+
+/**
+ * Whether a drag that takes this track to its limit makes it "fill": when it is
+ * the last track and every other track is fixed. It then reaches the table's
+ * edge and stays there when the container's size changes. (With a "fill" or
+ * "hug" track elsewhere, that track would take a share of the space at once, and
+ * the dragged line would jump back from the edge.)
+ */
+function snapsToFill(table: HTMLElement, type: "row" | "column", index: number): boolean {
+  const sizes = trackSizes(table, type);
+  return (
+    index === sizes.length - 1 &&
+    sizes.every((size, i) => i === index || fixedSizeInPixels(size) !== null)
+  );
+}
+
 export class DragToResize {
   private attachedTables = new Set<HTMLElement>();
   // The one element whose inline cursor we last set, so we can clear it when the
   // hover moves on instead of leaving stale cursor styles all over the content.
   private cursorStyledElement: HTMLElement | null = null;
-  private dragState: DragState = {
-    isDragging: false,
-    dragType: null,
-    targetElement: null,
-    targetIndex: -1,
-    startX: 0,
-    startY: 0,
-    originalValue: "",
-    hasStartedOperation: false,
-    baseDimension: undefined,
-  };
+  private dragState: DragState = { ...IDLE_DRAG_STATE };
 
   /**
    * Attach interactive UI handlers to a table element and register with table-history
@@ -244,6 +358,14 @@ export class DragToResize {
           resizeInfo.element.setAttribute("data-ui-active-row-index", String(resizeInfo.index));
         } catch {}
       }
+      // The drag starts from the size the track is drawn at, which is less than
+      // its stored size while the fixed tracks are shrunk to fit the table.
+      const scale = screenScale(resizeInfo.table);
+      const baseSize = measureTrack(resizeInfo.table, resizeInfo.type, resizeInfo.index, scale);
+      const limit = growthLimit(resizeInfo.table, resizeInfo.type, resizeInfo.index, scale);
+      // Where the other tracks already overflow, the limit is behind the track's
+      // edge and reaching it means nothing.
+      const limitIsAhead = limit >= baseSize - 0.5;
       this.dragState = {
         isDragging: true,
         dragType: resizeInfo.type,
@@ -253,15 +375,12 @@ export class DragToResize {
         startY: event.clientY,
         originalValue: resizeInfo.currentValue,
         hasStartedOperation: false,
-        // Measure the current size whenever the stored value is not a length we
-        // can parse ("hug", "fill", a percentage, an empty entry); otherwise the
-        // preview would have nothing to add the drag delta to.
-        baseDimension:
-          fixedSizeInPixels(resizeInfo.currentValue) === null
-            ? resizeInfo.type === "column"
-              ? this.getCurrentColumnWidth(resizeInfo.element, resizeInfo.index)
-              : this.getCurrentRowHeight(resizeInfo.element, resizeInfo.index)
-            : undefined,
+        baseSize,
+        // A track already drawn bigger than the limit may shrink, but not grow.
+        limit: limitIsAhead ? limit : baseSize,
+        fillsAtLimit:
+          limitIsAhead && snapsToFill(resizeInfo.table, resizeInfo.type, resizeInfo.index),
+        screenScale: scale,
       };
     }
   }
@@ -291,8 +410,9 @@ export class DragToResize {
       }
     }
 
-    const deltaX = event.clientX - this.dragState.startX;
-    const deltaY = event.clientY - this.dragState.startY;
+    // The pointer moves in screen pixels; the sizes are CSS pixels.
+    const deltaX = (event.clientX - this.dragState.startX) / this.dragState.screenScale;
+    const deltaY = (event.clientY - this.dragState.startY) / this.dragState.screenScale;
 
     if (this.dragState.dragType === "column") {
       let effectiveDeltaX = deltaX;
@@ -308,9 +428,9 @@ export class DragToResize {
           effectiveDeltaX *= 2;
         }
       }
-      this.updateColumnWidthPreview(this.dragState.targetElement, effectiveDeltaX);
+      this.updateTrackPreview(this.dragState.targetElement, effectiveDeltaX);
     } else if (this.dragState.dragType === "row") {
-      this.updateRowHeightPreview(this.dragState.targetElement, deltaY);
+      this.updateTrackPreview(this.dragState.targetElement, deltaY);
     }
 
     // The hovered cell's rect is stale as soon as the track moves, so the line
@@ -382,174 +502,76 @@ export class DragToResize {
     document.body.style.cursor = "default"; // Release cursor
   }
   private commitResizeOperation(): void {
-    //console.info("commitResizeOperation: Invoked.");
-    if (!this.dragState.targetElement || !this.dragState.dragType) {
-      //console.info("commitResizeOperation: Missing targetElement or dragType.");
-      return;
-    }
-
-    const table =
-      this.dragState.dragType === "column"
-        ? this.dragState.targetElement
-        : this.findParentTable(this.dragState.targetElement, false);
-    if (!table) {
-      console.warn("CommitResizeOperation: Could not find parent table.");
-      return;
-    }
-
+    const table = this.dragState.targetElement;
     const operationType = this.dragState.dragType;
-    const targetElement = this.dragState.targetElement; // This is the table for column, row for row resize
+    if (!table || !operationType) return;
 
     // Capture these values from the current drag state for the undo closure
     const capturedOriginalValue = this.dragState.originalValue;
     const capturedTargetIndex = this.dragState.targetIndex;
 
-    let description: { label: string; detail: string };
-    let performOperation: () => void;
-    let undoOperation: (tableElement: HTMLElement, prevState: import("./history").TableState) => void;
+    // A drag that ends where it began, or that only pulled against the limit,
+    // changed nothing and leaves nothing to undo.
+    const finalValue = trackSizes(table, operationType)[capturedTargetIndex];
+    if (finalValue === capturedOriginalValue) return;
 
-    if (operationType === "column") {
-      const newWidth = this.calculateFinalColumnWidth(targetElement); // targetElement is table here
-      description = {
-        label: "Resize Column",
-        detail: `column ${capturedTargetIndex + 1} to ${newWidth}`,
-      };
-
-      performOperation = () => {
-        const currentWidths = targetElement.getAttribute("data-column-widths") || "";
-        const widthArray = currentWidths.split(",");
-        if (capturedTargetIndex >= 0 && capturedTargetIndex < widthArray.length) {
-          widthArray[capturedTargetIndex] = newWidth;
-          targetElement.setAttribute("data-column-widths", widthArray.join(","));
-        }
-      };
-      undoOperation = (tableElement) => {
-        // We need to revert the specific column to its capturedOriginalValue.
-        const currentWidths = tableElement.getAttribute("data-column-widths") || "";
-        const columnWidthsArray = currentWidths.split(",");
-        if (capturedTargetIndex >= 0 && capturedTargetIndex < columnWidthsArray.length) {
-          columnWidthsArray[capturedTargetIndex] = capturedOriginalValue; // Use the value from before drag
-        }
-        tableElement.setAttribute("data-column-widths", columnWidthsArray.join(","));
-        // Re-render so the CSS table template reflects the reverted width (the
-        // data attribute alone does not update the visual layout).
-        render(tableElement);
-      };
-    } else if (operationType === "row") {
-      const tableElement = targetElement; // targetElement is the table for row resizing
-      const currentRowHeights = tableElement.getAttribute("data-row-heights") || "";
-      const rowHeights = currentRowHeights.split(",");
-      const newHeight = rowHeights[capturedTargetIndex] || "hug";
-
-      description = {
-        label: "Resize Row",
-        detail: `row ${capturedTargetIndex + 1} to ${newHeight}`,
-      };
-
-      performOperation = () => {
-        // The height is already set during preview, so nothing to do here
-      };
-
-      undoOperation = (tableElement: HTMLElement) => {
-        // Restore the specific row height to its original value
-        const currentRowHeights = tableElement.getAttribute("data-row-heights") || "";
-        const rowHeights = currentRowHeights.split(",");
-        if (capturedTargetIndex >= 0 && capturedTargetIndex < rowHeights.length) {
-          rowHeights[capturedTargetIndex] = capturedOriginalValue;
-          tableElement.setAttribute("data-row-heights", rowHeights.join(","));
-        }
-        // Re-render so the CSS table template reflects the reverted height.
-        render(tableElement);
-      };
-    } else {
-      throw new Error(
-        `Unsupported drag type: ${this.dragState.dragType}. Expected 'row' or 'column'.`,
-      );
-    }
+    const sizesAttribute = operationType === "column" ? "data-column-widths" : "data-row-heights";
+    const description = {
+      label: operationType === "column" ? "Resize Column" : "Resize Row",
+      detail: `${operationType} ${capturedTargetIndex + 1} to ${finalValue}`,
+    };
+    // The preview has already written the new size; the entry records it.
+    const performOperation = () => {};
+    const undoOperation = (tableElement: HTMLElement) => {
+      const sizes = (tableElement.getAttribute(sizesAttribute) || "").split(",");
+      if (capturedTargetIndex >= 0 && capturedTargetIndex < sizes.length) {
+        sizes[capturedTargetIndex] = capturedOriginalValue;
+        tableElement.setAttribute(sizesAttribute, sizes.join(","));
+      }
+      // Re-render so the grid template reflects the reverted size (the data
+      // attribute alone does not update the visual layout).
+      render(tableElement);
+    };
 
     tableHistoryManager.addHistoryEntry(table, description, performOperation, undoOperation);
   }
 
-  private calculateFinalColumnWidth(table: HTMLElement): string {
-    const currentWidths = table.getAttribute("data-column-widths") || "";
-    const widthArray = currentWidths.split(",");
-
-    // Get the current temporary width that was set during preview
-    if (this.dragState.targetIndex < widthArray.length) {
-      return widthArray[this.dragState.targetIndex];
-    }
-    return "hug";
+  /**
+   * The size token the dragged track gets for a drag of `delta` px: its drawn
+   * size at the start plus the delta, no smaller than a usable minimum and no
+   * bigger than the limit, so pulling past the point where the table is full
+   * changes nothing. Reaching the limit makes a track that fillsAtLimit "fill".
+   * A drag that ends where it began keeps the stored value as it was.
+   */
+  private draggedSizeToken(delta: number): string {
+    const state = this.dragState;
+    const minimum = state.dragType === "column" ? MIN_DRAGGED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
+    const size = Math.min(state.limit, Math.max(minimum, state.baseSize + delta));
+    // Unchanged first: a track that began at its limit has not been dragged
+    // there, and keeps its value when the drag comes back to where it started.
+    if (Math.abs(size - state.baseSize) < 0.5) return state.originalValue;
+    if (state.fillsAtLimit && size >= state.limit - 0.5) return "fill";
+    // Columns are stored in px, rows in mm.
+    return state.dragType === "column" ? `${size}px` : formatMm(size);
   }
-  private updateColumnWidthPreview(table: HTMLElement, deltaX: number): void {
-    const currentWidths = table.getAttribute("data-column-widths") || "";
-    const widthArray = currentWidths.split(",");
 
-    // Get the base width (original width when dragging started). The stored
-    // value may be px or mm; "hug", "fill" and anything else unparseable use the
-    // width measured at drag start.
-    const parsedBase = fixedSizeInPixels(this.dragState.originalValue);
-    const baseWidth =
-      parsedBase ??
-      this.dragState.baseDimension ??
-      this.getCurrentColumnWidth(table, this.dragState.targetIndex);
-
-    // Apply the delta to the base width
-    const newWidth = Math.max(50, baseWidth + deltaX);
-
-    if (this.dragState.targetIndex < widthArray.length) {
-      widthArray[this.dragState.targetIndex] = `${newWidth}px`;
-      table.setAttribute("data-column-widths", widthArray.join(","));
-
-      // Re-render the table to update the visual layout during drag
-      render(table);
-    }
+  /** Write the dragged track's size for a drag of `delta` px, and redraw the table. */
+  private updateTrackPreview(table: HTMLElement, delta: number): void {
+    const type = this.dragState.dragType!;
+    const sizes = trackSizes(table, type);
+    // A row the table stores no height for gets an entry, hugging, like its neighbours.
+    const info = getTableInfo(table);
+    const count = type === "column" ? info.columnCount : info.rowCount;
+    while (sizes.length < count) sizes.push("hug");
+    const index = this.dragState.targetIndex;
+    if (index < 0 || index >= sizes.length) return;
+    sizes[index] = this.draggedSizeToken(delta);
+    table.setAttribute(type === "column" ? "data-column-widths" : "data-row-heights", sizes.join(","));
+    render(table);
   }
-  private updateRowHeightPreview(table: HTMLElement, deltaY: number): void {
-    // Get the base height (original height when dragging started); px and mm are
-    // parsed, anything else falls back to the height measured at drag start.
-    const parsedBase = fixedSizeInPixels(this.dragState.originalValue);
-    const baseHeight =
-      parsedBase ??
-      this.dragState.baseDimension ??
-      this.getCurrentRowHeight(table, this.dragState.targetIndex);
 
-    // Apply the delta to the base height
-    const newHeightPx = Math.max(20, baseHeight + deltaY);
-
-    // Update the row height in the table's data-row-heights attribute
-    const currentRowHeights = table.getAttribute("data-row-heights") || "";
-    let rowHeights = currentRowHeights ? currentRowHeights.split(",") : [];
-
-    // Ensure the array has an entry for each table row
-    try {
-      const info = getTableInfo(table);
-      const needed = info.rowCount;
-      if (rowHeights.length < needed) {
-        rowHeights = rowHeights.concat(Array(needed - rowHeights.length).fill("hug"));
-      }
-    } catch {}
-
-    if (this.dragState.targetIndex >= 0 && this.dragState.targetIndex < rowHeights.length) {
-      // Store in mm for rows
-      rowHeights[this.dragState.targetIndex] = formatMm(newHeightPx);
-      table.setAttribute("data-row-heights", rowHeights.join(","));
-
-      // Re-render the table to update the visual layout during drag
-      render(table);
-    }
-  }
   private resetDragState(): void {
-    this.dragState = {
-      isDragging: false,
-      dragType: null,
-      targetElement: null,
-      targetIndex: -1,
-      startX: 0,
-      startY: 0,
-      originalValue: "",
-      hasStartedOperation: false,
-      baseDimension: undefined,
-    };
+    this.dragState = { ...IDLE_DRAG_STATE };
   }
   /** Which resize a press at this point on `target` would begin, or null for none. */
   private getResizeInfo(target: HTMLElement, event: MouseEvent): ResizeInfo | null {
@@ -583,16 +605,14 @@ export class DragToResize {
   /**
    * The resize that the bottom or right edge of `cell` offers, or null for none.
    *
-   * The table's size is its container's (bloom-table.css makes it 100% each
-   * way), so the table's outline is not something a drag may move. An edge is on
-   * the outline when it lies on the table's own box, which is a matter of where
-   * it is, not of which track it ends: rows that hug their text, or fixed tracks
-   * that add up to less than the table, end short of the box, and the last of
-   * them is then a line inside the table that may be dragged.
+   * Every such edge may be dragged, the table's outline included: a drag can
+   * never make the tracks bigger than the table (see growthLimit), so at the
+   * outline of a full table it can only shrink the last track.
    *
-   * A nested table fills its host cell, so its outline is the host cell's edge on
-   * the same side, which may be a boundary between tracks of the table that holds
-   * it; that is asked of the host cell in turn.
+   * A nested table fills its host cell, so its outline (an edge lying on the
+   * nested table's own box) is the host cell's edge on the same side, which may
+   * be a boundary between tracks of the table that holds it; that is asked of
+   * the host cell in turn.
    */
   private resizeInfoForEdge(cell: HTMLElement, side: "bottom" | "right"): ResizeInfo | null {
     const table = cell.closest<HTMLElement>(".bloom-table");
@@ -600,51 +620,35 @@ export class DragToResize {
       throw new Error("resizeInfoForEdge: Could not find parent table.");
     }
     const rect = cell.getBoundingClientRect();
-    const tableRect = table.getBoundingClientRect();
-    const outlineTolerance = 1; // sub-pixel layout and rounding
-    const onOutline =
-      side === "bottom"
-        ? rect.bottom >= tableRect.bottom - outlineTolerance
-        : rect.right >= tableRect.right - outlineTolerance;
-    if (onOutline) {
-      const hostCell = hostCellOf(table);
-      return hostCell ? this.resizeInfoForEdge(hostCell, side) : null;
+    const hostCell = hostCellOf(table);
+    if (hostCell) {
+      const tableRect = table.getBoundingClientRect();
+      const outlineTolerance = 1; // sub-pixel layout and rounding
+      const onOutline =
+        side === "bottom"
+          ? rect.bottom >= tableRect.bottom - outlineTolerance
+          : rect.right >= tableRect.right - outlineTolerance;
+      if (onOutline) return this.resizeInfoForEdge(hostCell, side);
     }
 
     // A merged cell's rect covers several tracks, so its visible right/bottom
     // edge belongs to the last track it covers, not the one it starts in.
     const { row: startRow, column: startColumn } = getRowAndColumn(table, cell);
-    if (side === "bottom") {
-      const spanY = Math.max(1, parseInt(cell.getAttribute("data-span-y") || "1", 10) || 1);
-      const rowIndex = startRow + spanY - 1;
-      if (rowIndex < 0) return null;
-      // Row heights are stored on the table, not on individual cells.
-      const rowHeights = (table.getAttribute("data-row-heights") || "").split(",");
-      return {
-        type: "row",
-        element: table,
-        currentValue: rowIndex < rowHeights.length ? rowHeights[rowIndex] : "hug",
-        index: rowIndex,
-        boundary: rect.bottom,
-        table,
-      };
-    }
-    const spanX = Math.max(1, parseInt(cell.getAttribute("data-span-x") || "1", 10) || 1);
-    const columnIndex = startColumn + spanX - 1;
-    const widthArray = (table.getAttribute("data-column-widths") || "").split(",");
-    if (columnIndex >= widthArray.length) return null;
+    const span = getSpan(cell);
+    const type = side === "bottom" ? "row" : "column";
+    const index = side === "bottom" ? startRow + span.y - 1 : startColumn + span.x - 1;
+    // Sizes are stored on the table, not on individual cells. A row the table
+    // stores no height for hugs its content.
+    const sizes = trackSizes(table, type);
+    if (type === "column" && index >= sizes.length) return null;
     return {
-      type: "column",
+      type,
       element: table,
-      currentValue: widthArray[columnIndex] || "hug",
-      index: columnIndex,
-      boundary: rect.right,
+      currentValue: sizes[index] ?? "hug",
+      index,
+      boundary: side === "bottom" ? rect.bottom : rect.right,
       table,
     };
-  }
-
-  private findParentTable(row: HTMLElement, _verbose: boolean): HTMLElement | null {
-    return row.closest<HTMLElement>(".bloom-table") || null;
   }
 
   private handleDoubleClick = (event: MouseEvent): void => {
@@ -725,90 +729,6 @@ export class DragToResize {
       tableHistoryManager.addHistoryEntry(table, description, performOperation, undoOperation);
     }
   };
-  private getCurrentColumnWidth(table: HTMLElement, columnIndex: number): number {
-    // Force layout to ensure we get current measurements
-    table.offsetHeight;
-
-    // Try to get the width from a cell in the target column
-    const tableInfo = getTableInfo(table);
-
-    if (tableInfo.rowCount > 0 && columnIndex < tableInfo.columnCount) {
-      try {
-        const cells = getTableCells(table);
-        const targetCellIndex = columnIndex; // First row, target column
-
-        if (targetCellIndex < cells.length) {
-          const cellElement = cells[targetCellIndex];
-          const rect = cellElement.getBoundingClientRect();
-          return rect.width;
-        }
-      } catch (error) {
-        console.warn("Could not get cell width, falling back to computed style");
-      }
-    }
-
-    // Fallback: get width from computed table template
-    const computedStyle = window.getComputedStyle(table);
-    const gridTemplateColumns = computedStyle.gridTemplateColumns;
-
-    if (gridTemplateColumns && gridTemplateColumns !== "none") {
-      const columnWidths = gridTemplateColumns.split(" ");
-
-      if (columnIndex < columnWidths.length) {
-        const widthValue = columnWidths[columnIndex];
-        const match = widthValue.match(/([0-9.]+)px/);
-        if (match) {
-          return parseFloat(match[1]);
-        }
-      }
-    }
-
-    // Ultimate fallback
-    return 100;
-  }
-
-  private getCurrentRowHeight(table: HTMLElement, rowIndex: number): number {
-    // Force layout to ensure we get current measurements
-    table.offsetHeight;
-
-    // Try to get the height from a cell in the target row
-    const tableInfo = getTableInfo(table);
-
-    if (tableInfo.rowCount > rowIndex && tableInfo.columnCount > 0) {
-      try {
-        const cells = getTableCells(table);
-        // Get the first cell in the target row
-        const targetCellIndex = rowIndex * tableInfo.columnCount;
-
-        if (targetCellIndex < cells.length) {
-          const cellElement = cells[targetCellIndex];
-          const rect = cellElement.getBoundingClientRect();
-          return rect.height;
-        }
-      } catch (error) {
-        console.warn("Could not get cell height, falling back to computed style");
-      }
-    }
-
-    // Fallback: get height from computed table template
-    const computedStyle = window.getComputedStyle(table);
-    const gridTemplateRows = computedStyle.gridTemplateRows;
-
-    if (gridTemplateRows && gridTemplateRows !== "none") {
-      const rowHeights = gridTemplateRows.split(" ");
-
-      if (rowIndex < rowHeights.length) {
-        const heightValue = rowHeights[rowIndex];
-        const match = heightValue.match(/([0-9.]+)px/);
-        if (match) {
-          return parseFloat(match[1]);
-        }
-      }
-    }
-
-    // Ultimate fallback
-    return 30;
-  }
 }
 
 // Export a singleton instance

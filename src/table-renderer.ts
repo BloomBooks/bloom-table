@@ -15,14 +15,24 @@ import { EDGE_DEFAULT } from "./defaults";
 import type { HEdgeEntry, VEdgeEntry } from "./table-model";
 import { entryAtV, entryAtH, splitV, splitH, hasPositiveGap } from "./edge-entries";
 
-const MIN_COLUMN_WIDTH = "60px";
-const MIN_ROW_HEIGHT = "20px";
+// The floors a "fill" or "hug" track keeps while the table has room for them
+// (see buildTrackTemplate); a drag leaves the other tracks at least this much.
+export const MIN_COLUMN_WIDTH_PX = 60;
+export const MIN_ROW_HEIGHT_PX = 20;
+const MIN_COLUMN_WIDTH = `${MIN_COLUMN_WIDTH_PX}px`;
+const MIN_ROW_HEIGHT = `${MIN_ROW_HEIGHT_PX}px`;
 
 // Note: We avoid hardcoding defaults in the renderer. Instead, we read
 // computed CSS variables from the table element so stylesheet defaults and
 // table-level overrides participate via normal CSS precedence. Data-*
 // attributes still represent explicit user intent and win over inherited
 // styles.
+
+/** Whether a track's size is "hug" or "fill", which take a floor rather than a fixed size. */
+export function isFlexibleSize(size: string): boolean {
+  const s = (size || "").trim();
+  return s === "hug" || s === "fill";
+}
 
 function makeSizeRule(size: string, minimum: string): string {
   const s = (size || "").trim();
@@ -108,7 +118,7 @@ function buildTrackTemplate(
   if (nested) return sizes.map((size) => makeSizeRule(size, "0")).join(" ");
   const fixed = sizes.map(fixedSizeInPixels);
   const totalFixed = fixed.reduce<number>((sum, px) => sum + (px ?? 0), 0);
-  const flexibleCount = sizes.filter((size) => ["hug", "fill"].includes(size.trim())).length;
+  const flexibleCount = sizes.filter(isFlexibleSize).length;
   const space = gap && sizes.length > 1 ? `(100% - ${sizes.length - 1} * ${gap})` : "100%";
   const minimum =
     totalFixed > 0
