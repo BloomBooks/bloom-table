@@ -666,7 +666,7 @@ describe("drag to resize", () => {
     detachTable(table);
   });
 
-  it("doubles the drag delta when the table sits centered in a flex parent", () => {
+  it("moves a line with the pointer even when the table sits centered in a flex parent", () => {
     document.body.innerHTML = `
       <div style="display: flex; justify-content: center;">
         <div class="bloom-table" data-column-widths="100px,hug" data-row-heights="hug,hug">
@@ -684,9 +684,9 @@ describe("drag to resize", () => {
     mouseDownAt(child, 198, 120);
     moveDocument(218, 120); // +20px of mouse travel
 
-    // Centering makes the dragged divider move at half the mouse speed, so the
-    // delta is doubled to compensate: 100px + 2*20px.
-    expect(parseFloat(columnWidths(table)[0])).toBeCloseTo(140, 1);
+    // The table fills its parent, so centering never moves it: 100px + 20px.
+    // (A nested table's host cell is such a parent.)
+    expect(parseFloat(columnWidths(table)[0])).toBeCloseTo(120, 1);
 
     mouseUp();
     detachTable(table);

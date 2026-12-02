@@ -3,10 +3,10 @@ import { setColumnWidth, getTableCells, getTableInfo, getRowAndColumn } from "./
 import {
   fixedSizeInPixels,
   isFlexibleSize,
-  MIN_COLUMN_WIDTH_PX,
   MIN_ROW_HEIGHT_PX,
   PX_PER_MM,
   render,
+  trackFloorPx,
 } from "./table-renderer";
 import { getColumnWidths, getRowHeights, getSpan } from "./table-model";
 import { hostCellOf } from "./current-table";
@@ -124,10 +124,14 @@ function measureTrack(
  * The largest size, in px, a drag may give a track. The line being dragged can
  * only take space from what lies after it: from where the track starts to the
  * table's far edge, less the gaps after it, the stored size of each later fixed
- * track, and the floor each later "fill" or "hug" track keeps (none in a nested
- * table, whose tracks have no floor). Taking more would push the tracks past
+ * track, and the floor each later "fill" or "hug" track keeps (see
+ * trackFloorPx). Taking more would push the tracks past
  * the table's outline, or shrink a track before the line, moving a line the
  * drag never grabbed. So a track ending on the outline cannot grow at all.
+ *
+ * This assumes the container gives the table a definite size. A table whose
+ * container sets no height has known unsolved problems: it is exactly as tall
+ * as its rows, so it is always full and no row can be dragged taller.
  *
  * `end` is where the track ends on screen (the line being dragged) and `size`
  * its drawn size in CSS px, which together give where it starts.
@@ -145,7 +149,7 @@ function growthLimit(
   const style = getComputedStyle(table);
   // The gap as laid out, which includes one set only through --gap.
   const gap = parseFloat(type === "column" ? style.columnGap : style.rowGap) || 0;
-  const floor = hostCellOf(table) ? 0 : type === "column" ? MIN_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
+  const floor = trackFloorPx(table, type);
   const start = end - size * scale;
   const farEdge = type === "column" ? rect.right : rect.bottom;
   let space = (farEdge - start) / scale - gap * (sizes.length - 1 - index);
@@ -438,21 +442,10 @@ export class DragToResize {
     const deltaX = (event.clientX - this.dragState.startX) / this.dragState.screenScale;
     const deltaY = (event.clientY - this.dragState.startY) / this.dragState.screenScale;
 
+    // The table is always its container's size (bloom-table.css), so resizing a
+    // track never moves the table, and the line follows the pointer one for one.
     if (this.dragState.dragType === "column") {
-      let effectiveDeltaX = deltaX;
-      const table = this.dragState.targetElement;
-      if (table.parentElement) {
-        const parentStyle = window.getComputedStyle(table.parentElement);
-        // When the table is centered horizontally, a change in its width will cause its left position to shift.
-        // This makes the column divider the user is dragging move at a different speed than the mouse cursor.
-        // To compensate for this, we check if the parent is a flex container that centers the table.
-        // If so, we double the horizontal delta of the mouse movement. This is a heuristic that works
-        // for the common case of `display: flex; justify-content: center;`.
-        if (parentStyle.display === "flex" && parentStyle.justifyContent === "center") {
-          effectiveDeltaX *= 2;
-        }
-      }
-      this.updateTrackPreview(this.dragState.targetElement, effectiveDeltaX);
+      this.updateTrackPreview(this.dragState.targetElement, deltaX);
     } else if (this.dragState.dragType === "row") {
       this.updateTrackPreview(this.dragState.targetElement, deltaY);
     }

@@ -15,12 +15,21 @@ import { EDGE_DEFAULT } from "./defaults";
 import type { HEdgeEntry, VEdgeEntry } from "./table-model";
 import { entryAtV, entryAtH, splitV, splitH, hasPositiveGap } from "./edge-entries";
 
-// The floors a "fill" or "hug" track keeps while the table has room for them
-// (see buildTrackTemplate); a drag leaves the other tracks at least this much.
-export const MIN_COLUMN_WIDTH_PX = 60;
+// The floors a "fill" or "hug" track of a top-level table keeps while the table
+// has room for them (see buildTrackTemplate).
+const MIN_COLUMN_WIDTH_PX = 60;
 export const MIN_ROW_HEIGHT_PX = 20;
-const MIN_COLUMN_WIDTH = `${MIN_COLUMN_WIDTH_PX}px`;
-const MIN_ROW_HEIGHT = `${MIN_ROW_HEIGHT_PX}px`;
+
+/**
+ * The floor, in px, each "fill" or "hug" track of this table keeps while the
+ * table has room for it; a drag leaves the other tracks at least this much. A
+ * nested table's tracks have none: its host cell owns the space and they
+ * genuinely share whatever the cell has.
+ */
+export function trackFloorPx(table: HTMLElement, type: "row" | "column"): number {
+  if (isNestedTable(table)) return 0;
+  return type === "column" ? MIN_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
+}
 
 // Note: We avoid hardcoding defaults in the renderer. Instead, we read
 // computed CSS variables from the table element so stylesheet defaults and
@@ -83,7 +92,7 @@ function formatPixels(px: number): string {
  * to each other in a container that has lost space; the alternative, dropping
  * such a track back to "fill", would throw those sizes away.
  *
- * A "fill" or "hug" track carries a floor of `standardMinimum`, so that it stays
+ * A "fill" or "hug" track carries a floor of `floorPx`, so that it stays
  * big enough to use, but only out of the space the fixed tracks leave: where
  * that is less than one floor each, they share it equally, down to nothing when
  * the fixed tracks take it all. A person who drags a line far enough gets a
@@ -106,24 +115,19 @@ function formatPixels(px: number): string {
  * resolves to the track's own size. With min() alone the grid would be only as
  * tall as its content, and every fixed track would shrink to fit that.
  *
- * A nested table is pinned to its host cell, which owns the space; it takes a
- * zero floor and its fixed sizes as authored (see buildRenderModel).
+ * A nested table is pinned to its host cell, which owns the space. It shares
+ * the cell out by the same rules, but its floor is 0 (see trackFloorPx).
  */
-function buildTrackTemplate(
-  sizes: string[],
-  standardMinimum: string,
-  nested: boolean,
-  gap: string | null,
-): string {
-  if (nested) return sizes.map((size) => makeSizeRule(size, "0")).join(" ");
+function buildTrackTemplate(sizes: string[], floorPx: number, gap: string | null): string {
   const fixed = sizes.map(fixedSizeInPixels);
   const totalFixed = fixed.reduce<number>((sum, px) => sum + (px ?? 0), 0);
   const flexibleCount = sizes.filter(isFlexibleSize).length;
   const space = gap && sizes.length > 1 ? `(100% - ${sizes.length - 1} * ${gap})` : "100%";
-  const minimum =
-    totalFixed > 0
-      ? `min(${standardMinimum},max(0px,calc((${space} - ${formatPixels(totalFixed)}px) / ${flexibleCount})))`
-      : `min(${standardMinimum},calc(${space} / ${flexibleCount}))`;
+  let minimum: string;
+  if (floorPx === 0) minimum = "0";
+  else if (totalFixed > 0)
+    minimum = `min(${floorPx}px,max(0px,calc((${space} - ${formatPixels(totalFixed)}px) / ${flexibleCount})))`;
+  else minimum = `min(${floorPx}px,calc(${space} / ${flexibleCount}))`;
   return sizes
     .map((size, index) => {
       const px = fixed[index];
@@ -253,21 +257,14 @@ export function buildRenderModel(table: HTMLElement): RenderModel {
   const columnWidths = getColumnWidths(table);
   const rowHeights = getRowHeights(table);
 
-  // A nested table must never be wider or taller than its host cell: the cell
-  // owns the space (bloom-table.css pins the table to the cell with inset:0 and
-  // overflow:hidden). Its tracks get a zero minimum and genuinely share whatever
-  // the cell has.
-  const nestedSizing = isNestedTable(table);
   const templateColumns = buildTrackTemplate(
     columnWidths,
-    MIN_COLUMN_WIDTH,
-    nestedSizing,
+    trackFloorPx(table, "column"),
     firstGap(getGapX(table)),
   );
   const templateRows = buildTrackTemplate(
     rowHeights,
-    MIN_ROW_HEIGHT,
-    nestedSizing,
+    trackFloorPx(table, "row"),
     firstGap(getGapY(table)),
   );
 

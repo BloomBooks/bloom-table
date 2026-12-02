@@ -123,19 +123,23 @@ describe("table-renderer", () => {
     );
   });
 
-  it("leaves a nested table's columns exactly as authored", () => {
-    // The host cell owns the space and clips, so a nested table takes a zero
-    // floor and no scaling; see buildRenderModel.
+  it("shares a nested table's cell out by the same rule, with no floors", () => {
+    // The host cell owns the space and clips, so a nested table's fixed columns
+    // shrink in proportion when they no longer fit the cell, rather than being
+    // cut off; its "fill" columns take what is left, down to nothing.
     const host = document.createElement("div");
     host.className = "bloom-cell";
     const table = makeTable();
     host.appendChild(table);
-    table.setAttribute("data-column-widths", "200px,fill");
+    table.setAttribute("data-column-widths", "200px,100px,fill");
     table.setAttribute("data-row-heights", "hug");
-    addCell(table);
-    addCell(table);
+    for (let i = 0; i < 3; i++) addCell(table);
     const model = buildRenderModel(table);
-    expect(model.templateColumns).toBe("200px minmax(0,1fr)");
+    expect(model.templateColumns).toBe(
+      "minmax(min(200px,calc(100% * 200 / 300)),200px) " +
+        "minmax(min(100px,calc(100% * 100 / 300)),100px) minmax(0,1fr)",
+    );
+    expect(model.templateRows).toBe("minmax(0,max-content)");
   });
 
   it("applies data-gap-x / data-gap-y as visual grid gaps", () => {

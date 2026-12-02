@@ -1195,11 +1195,11 @@ const lineAxisOps = {
  *
  * A nested table never grows: its host cell is a fixed box, and
  * bloom-table.css stretches the table to fill that box exactly
- * (`position: absolute; inset: 0`) while the cell hides the overflow. So a
- * nested table whose tracks are fixed sizes overflows its host cell as soon as
- * a track is added, and the host cell's flex centering clips the FIRST track
- * off screen. Converting every track on the grown axis to "fill" divides the
- * host cell between them instead, so the table still fits.
+ * (`position: absolute; inset: 0`). Its tracks share that box out (see
+ * buildTrackTemplate), and its "fill" tracks have no floor, so a track added to
+ * a nested table whose tracks are fixed sizes that fill the cell would get no
+ * room at all. Converting every track on the grown axis to "fill" divides the
+ * host cell between them equally instead, so the new track can be seen.
  *
  * Only the axis that grew converts, and only for a nested table. Removing a
  * line converts nothing, and a top-level table keeps the sizes it was authored
