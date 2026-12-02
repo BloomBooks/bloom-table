@@ -280,6 +280,73 @@ describe("drag to resize", () => {
     detachTable(table);
   });
 
+  it("changes nothing when the outline of a full table is pulled outwards", () => {
+    // The first column is "fill" and could give up 40px down to its floor, but
+    // pulling the outline cannot move it, so nothing may move inside either.
+    const table = makeTable("fill,100px", "hug,hug");
+    const cells = layOutGrid(table);
+    const child = cells[1].firstElementChild as HTMLElement; // 200..300, the outline at 300
+
+    mouseDownAt(child, 298, 120);
+    moveDocument(338, 120);
+    mouseUp();
+
+    expect(columnWidths(table)).toEqual(["fill", "100px"]);
+    expect(tableHistoryManager.canUndo(table)).toBe(false);
+
+    detachTable(table);
+  });
+
+  it("lets a line take space only from the tracks after it", () => {
+    // A full table: the "fill" column could give up 40px, but it lies before
+    // the line between the two fixed columns, and the fixed column after it has
+    // none to give, so pulling that line right moves nothing.
+    document.body.innerHTML = `
+      <div class="bloom-table" data-column-widths="fill,100px,100px" data-row-heights="hug">
+        <div class="bloom-cell"><div contenteditable>1</div></div>
+        <div class="bloom-cell"><div contenteditable>2</div></div>
+        <div class="bloom-cell"><div contenteditable>3</div></div>
+      </div>`;
+    const table = document.querySelector(".bloom-table") as HTMLElement;
+    attachTable(table);
+    stubRect(table, 100, 100, 400, 150);
+    const cells = Array.from(table.querySelectorAll<HTMLElement>(".bloom-cell"));
+    cells.forEach((cell, i) => {
+      stubRect(cell, 100 + i * 100, 100, 200 + i * 100, 150);
+      stubRect(cell.firstElementChild as HTMLElement, 100 + i * 100, 100, 200 + i * 100, 150);
+    });
+    const middle = cells[1].firstElementChild as HTMLElement;
+
+    mouseDownAt(middle, 298, 120);
+    moveDocument(330, 120);
+    mouseUp();
+
+    expect(columnWidths(table)).toEqual(["fill", "100px", "100px"]);
+    expect(tableHistoryManager.canUndo(table)).toBe(false);
+
+    detachTable(table);
+  });
+
+  it("never widens a column narrower than the drag minimum when it is dragged narrower", () => {
+    const table = makeTable("100px,30px", "hug,hug");
+    const cells = layOutGrid(table);
+    // The second column is drawn 30px wide (200..230), short of the table's edge.
+    for (const cell of [cells[1], cells[3]]) {
+      const { top, bottom } = cell.getBoundingClientRect();
+      stubRect(cell, 200, top, 230, bottom);
+      stubRect(cell.firstElementChild as HTMLElement, 200, top, 230, bottom);
+    }
+    const child = cells[1].firstElementChild as HTMLElement;
+
+    mouseDownAt(child, 228, 120);
+    moveDocument(218, 120);
+    mouseUp();
+
+    expect(columnWidths(table)).toEqual(["100px", "30px"]);
+
+    detachTable(table);
+  });
+
   it("leaves a full table's last column as it was when a drag at the outline ends where it began", () => {
     // Every column is fixed and the table is full, so the last column already
     // sits at its limit. A drag that goes out and comes back changes nothing.

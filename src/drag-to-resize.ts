@@ -27,6 +27,8 @@ interface DragState {
   hasStartedOperation: boolean;
   // The track's drawn size, in px, when the drag began; the drag adds to this.
   baseSize: number;
+  // The smallest size, in px, the drag may give the track.
+  minimum: number;
   // The largest size, in px, the drag may give the track (see growthLimit).
   limit: number;
   // Whether reaching the limit makes the track "fill" (see snapsToFill).
@@ -45,6 +47,7 @@ const IDLE_DRAG_STATE: DragState = {
   originalValue: "",
   hasStartedOperation: false,
   baseSize: 0,
+  minimum: 0,
   limit: 0,
   fillsAtLimit: false,
   screenScale: 1,
@@ -118,17 +121,24 @@ function measureTrack(
 }
 
 /**
- * The largest size, in px, a drag may give a track: what the table has, less the
- * gaps, the other fixed tracks' stored sizes, and the floor each "fill" or "hug"
- * track keeps (none in a nested table, whose tracks have no floor). A bigger
- * track would push the tracks past the table's outline, where the renderer
- * would have to shrink the others to fit.
+ * The largest size, in px, a drag may give a track. The line being dragged can
+ * only take space from what lies after it: from where the track starts to the
+ * table's far edge, less the gaps after it, the stored size of each later fixed
+ * track, and the floor each later "fill" or "hug" track keeps (none in a nested
+ * table, whose tracks have no floor). Taking more would push the tracks past
+ * the table's outline, or shrink a track before the line, moving a line the
+ * drag never grabbed. So a track ending on the outline cannot grow at all.
+ *
+ * `end` is where the track ends on screen (the line being dragged) and `size`
+ * its drawn size in CSS px, which together give where it starts.
  */
 function growthLimit(
   table: HTMLElement,
   type: "row" | "column",
   index: number,
   scale: number,
+  end: number,
+  size: number,
 ): number {
   const sizes = trackSizes(table, type);
   const rect = table.getBoundingClientRect();
@@ -136,13 +146,14 @@ function growthLimit(
   // The gap as laid out, which includes one set only through --gap.
   const gap = parseFloat(type === "column" ? style.columnGap : style.rowGap) || 0;
   const floor = hostCellOf(table) ? 0 : type === "column" ? MIN_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
-  let space = (type === "column" ? rect.width : rect.height) / scale - gap * (sizes.length - 1);
-  sizes.forEach((size, i) => {
-    if (i === index) return;
-    const px = fixedSizeInPixels(size);
+  const start = end - size * scale;
+  const farEdge = type === "column" ? rect.right : rect.bottom;
+  let space = (farEdge - start) / scale - gap * (sizes.length - 1 - index);
+  for (let i = index + 1; i < sizes.length; i++) {
+    const px = fixedSizeInPixels(sizes[i]);
     if (px !== null) space -= px;
-    else if (isFlexibleSize(size)) space -= floor;
-  });
+    else if (isFlexibleSize(sizes[i])) space -= floor;
+  }
   return space;
 }
 
@@ -362,9 +373,16 @@ export class DragToResize {
       // its stored size while the fixed tracks are shrunk to fit the table.
       const scale = screenScale(resizeInfo.table);
       const baseSize = measureTrack(resizeInfo.table, resizeInfo.type, resizeInfo.index, scale);
-      const limit = growthLimit(resizeInfo.table, resizeInfo.type, resizeInfo.index, scale);
-      // Where the other tracks already overflow, the limit is behind the track's
-      // edge and reaching it means nothing.
+      const limit = growthLimit(
+        resizeInfo.table,
+        resizeInfo.type,
+        resizeInfo.index,
+        scale,
+        resizeInfo.boundary,
+        baseSize,
+      );
+      // Where the tracks after the line already overflow, the limit is behind the
+      // track's edge and reaching it means nothing.
       const limitIsAhead = limit >= baseSize - 0.5;
       this.dragState = {
         isDragging: true,
@@ -376,7 +394,13 @@ export class DragToResize {
         originalValue: resizeInfo.currentValue,
         hasStartedOperation: false,
         baseSize,
-        // A track already drawn bigger than the limit may shrink, but not grow.
+        // A drag never moves a track the opposite way from the pointer: one
+        // already smaller than the minimum is not widened by narrowing it, and
+        // one already past the limit may shrink, but not grow.
+        minimum: Math.min(
+          resizeInfo.type === "column" ? MIN_DRAGGED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX,
+          baseSize,
+        ),
         limit: limitIsAhead ? limit : baseSize,
         fillsAtLimit:
           limitIsAhead && snapsToFill(resizeInfo.table, resizeInfo.type, resizeInfo.index),
@@ -545,8 +569,7 @@ export class DragToResize {
    */
   private draggedSizeToken(delta: number): string {
     const state = this.dragState;
-    const minimum = state.dragType === "column" ? MIN_DRAGGED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
-    const size = Math.min(state.limit, Math.max(minimum, state.baseSize + delta));
+    const size = Math.min(state.limit, Math.max(state.minimum, state.baseSize + delta));
     // Unchanged first: a track that began at its limit has not been dragged
     // there, and keeps its value when the drag comes back to where it started.
     if (Math.abs(size - state.baseSize) < 0.5) return state.originalValue;
