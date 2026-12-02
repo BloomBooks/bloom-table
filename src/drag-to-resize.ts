@@ -564,15 +564,20 @@ export class DragToResize {
 
     const edgeThreshold = 5; // pixels from edge to trigger resize
     // Only a cell's bottom and right edges are bands; its top and left edges are
-    // the bottom and right of its neighbours. A press near both resizes the row.
-    if (y >= rect.height - edgeThreshold && y <= rect.height) {
-      const info = this.resizeInfoForEdge(cell, "bottom");
-      if (info) return info;
-    }
-    if (x >= rect.width - edgeThreshold && x <= rect.width) {
-      return this.resizeInfoForEdge(cell, "right");
-    }
-    return null;
+    // the bottom and right of its neighbours.
+    const bottom =
+      y >= rect.height - edgeThreshold && y <= rect.height
+        ? this.resizeInfoForEdge(cell, "bottom")
+        : null;
+    const right =
+      x >= rect.width - edgeThreshold && x <= rect.width
+        ? this.resizeInfoForEdge(cell, "right")
+        : null;
+    if (!bottom || !right) return bottom ?? right;
+    // Near both: the line of the inner table wins, as at the foot of a nested
+    // table's column divider, whose bottom is handed out to the table holding
+    // it; between two lines of one table, the row does.
+    return bottom.table !== right.table && bottom.table.contains(right.table) ? right : bottom;
   }
 
   /**

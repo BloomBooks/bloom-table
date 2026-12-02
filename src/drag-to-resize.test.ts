@@ -317,6 +317,34 @@ describe("drag to resize", () => {
     return { outer, inner, innerLastChild };
   }
 
+  it("gives a nested column divider priority over the outer row at its foot", () => {
+    // The host cell sits in the first of two outer rows, so the nested table's
+    // bottom (its outline) is the boundary between the outer rows. At the foot
+    // of the nested table's column divider a press is near both edges; the
+    // nested divider, the nearer line of the two tables, wins.
+    const { outer, inner } = layOutNestedInHost(0);
+    outer.setAttribute("data-row-heights", "hug,hug");
+    outer.insertAdjacentHTML(
+      "beforeend",
+      `<div class="bloom-cell"><div contenteditable>3</div></div>
+       <div class="bloom-cell"><div contenteditable>4</div></div>`,
+    );
+    stubRect(outer, 100, 100, 300, 200);
+    const innerFirst = inner.querySelector<HTMLElement>(".bloom-cell")!;
+    const innerFirstChild = innerFirst.firstElementChild as HTMLElement;
+    stubRect(innerFirst, 100, 100, 150, 150);
+    stubRect(innerFirstChild, 100, 100, 150, 150);
+
+    innerFirstChild.dispatchEvent(
+      new MouseEvent("dblclick", { clientX: 148, clientY: 148, bubbles: true }),
+    );
+
+    expect(tableHistoryManager.getLastOperationLabel()).toBe("Auto-size Column");
+    expect(outer.getAttribute("data-row-heights")).toBe("hug,hug");
+
+    detachTable(outer);
+  });
+
   it("hands the whole of a nested table's edge band to the outer table, inside a thick host border", () => {
     const { outer, innerLastChild } = layOutNestedInHost(4);
 
