@@ -1,6 +1,7 @@
 import { tableHistoryManager } from "./history";
 import { setColumnWidth, getTableCells, getTableInfo, getRowAndColumn } from "./structure";
-import { render } from "./table-renderer";
+import { fixedSizeInPixels, PX_PER_MM, render } from "./table-renderer";
+import { hostCellOf } from "./current-table";
 import {
   showResizeBoundaryHighlight,
   hideResizeBoundaryHighlight,
@@ -19,23 +20,8 @@ interface DragState {
   baseDimension?: number; // Store the original width/height for "hug" values
 }
 
-// Unit conversion helpers
-const PX_PER_IN = 96;
-const MM_PER_IN = 25.4;
-const PX_TO_MM = MM_PER_IN / PX_PER_IN; // ≈ 0.264583...
-const MM_TO_PX = PX_PER_IN / MM_PER_IN; // ≈ 3.779528...
-
-function parseSizeToPx(size: string): number | null {
-  const s = (size || "").trim();
-  const mm = s.match(/^([0-9.]+)mm$/i);
-  if (mm) return parseFloat(mm[1]) * MM_TO_PX;
-  const px = s.match(/^([0-9.]+)px$/i);
-  if (px) return parseFloat(px[1]);
-  return null;
-}
-
 function formatMm(px: number): string {
-  const mm = px * PX_TO_MM;
+  const mm = px / PX_PER_MM;
   // one decimal place like "2.1mm"
   return `${mm.toFixed(1)}mm`;
 }
@@ -260,7 +246,7 @@ export class DragToResize {
         // can parse ("hug", "fill", a percentage, an empty entry); otherwise the
         // preview would have nothing to add the drag delta to.
         baseDimension:
-          parseSizeToPx(resizeInfo.currentValue) === null
+          fixedSizeInPixels(resizeInfo.currentValue) === null
             ? resizeInfo.type === "column"
               ? this.getCurrentColumnWidth(resizeInfo.element, resizeInfo.index)
               : this.getCurrentRowHeight(resizeInfo.element, resizeInfo.index)
@@ -490,7 +476,7 @@ export class DragToResize {
     // Get the base width (original width when dragging started). The stored
     // value may be px or mm; "hug", "fill" and anything else unparseable use the
     // width measured at drag start.
-    const parsedBase = parseSizeToPx(this.dragState.originalValue);
+    const parsedBase = fixedSizeInPixels(this.dragState.originalValue);
     const baseWidth =
       parsedBase ??
       this.dragState.baseDimension ??
@@ -510,7 +496,7 @@ export class DragToResize {
   private updateRowHeightPreview(table: HTMLElement, deltaY: number): void {
     // Get the base height (original height when dragging started); px and mm are
     // parsed, anything else falls back to the height measured at drag start.
-    const parsedBase = parseSizeToPx(this.dragState.originalValue);
+    const parsedBase = fixedSizeInPixels(this.dragState.originalValue);
     const baseHeight =
       parsedBase ??
       this.dragState.baseDimension ??
@@ -588,8 +574,24 @@ export class DragToResize {
     const spanX = Math.max(1, parseInt(cell.getAttribute("data-span-x") || "1", 10) || 1);
     const spanY = Math.max(1, parseInt(cell.getAttribute("data-span-y") || "1", 10) || 1);
 
-    const edgeThreshold = 5; // pixels from edge to trigger resize    // Check if we're near the bottom edge (row resize)
-    if (y >= rect.height - edgeThreshold && y <= rect.height) {
+    const edgeThreshold = 5; // pixels from edge to trigger resize
+    const nearBottom = y >= rect.height - edgeThreshold && y <= rect.height;
+    const nearRight = x >= rect.width - edgeThreshold && x <= rect.width;
+    if (!nearBottom && !nearRight) return null;
+
+    // The table's size is its container's (bloom-table.css makes it 100% each
+    // way), so the table's outline is not something a drag may move. An edge is
+    // on the outline when it lies on the table's own box, which is a matter of
+    // where it is, not of which track it ends: rows that hug their text, or fixed
+    // tracks that add up to less than the table, end short of the box, and the
+    // last of them is then a line inside the table that may be dragged.
+    const tableRect = table.getBoundingClientRect();
+    const outlineTolerance = 1; // sub-pixel layout and rounding
+    const bottomIsOutline = rect.bottom >= tableRect.bottom - outlineTolerance;
+    const rightIsOutline = rect.right >= tableRect.right - outlineTolerance;
+
+    // Check if we're near the bottom edge (row resize)
+    if (nearBottom && !bottomIsOutline) {
       // Determine which row this cell's bottom edge belongs to
       const { row: startRow } = getRowAndColumn(table, cell);
       const rowIndex = startRow + spanY - 1;
@@ -612,7 +614,7 @@ export class DragToResize {
     }
 
     // Check if we're near the right edge (column resize)
-    if (x >= rect.width - edgeThreshold && x <= rect.width) {
+    if (nearRight && !rightIsOutline) {
       const { column: startColumn } = getRowAndColumn(table, cell);
       const columnIndex = startColumn + spanX - 1;
       const columnWidths = table.getAttribute("data-column-widths") || "";
@@ -628,6 +630,14 @@ export class DragToResize {
           table,
         };
       }
+    }
+
+    // The pointer is on this table's outline. A nested table fills its host cell,
+    // so that outline is the host cell's edge, which may be a boundary between
+    // tracks of the table that holds it.
+    const hostCell = hostCellOf(table);
+    if (hostCell && ((nearBottom && bottomIsOutline) || (nearRight && rightIsOutline))) {
+      return this.getResizeInfo(hostCell, event);
     }
 
     return null;

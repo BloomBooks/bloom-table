@@ -19,8 +19,10 @@ function stubRect(el: HTMLElement, left: number, top: number, right: number, bot
     }) as DOMRect;
 }
 
-// Two columns x two rows, each cell 100x50, starting at (100,100).
+// Two columns x two rows, each cell 100x50, starting at (100,100), filling a
+// table whose box is 100..300 x 100..200.
 function layOutGrid(table: HTMLElement) {
+  stubRect(table, 100, 100, 300, 200);
   const cells = Array.from(table.querySelectorAll<HTMLElement>(".bloom-cell"));
   cells.forEach((cell, i) => {
     const column = i % 2;
@@ -56,6 +58,10 @@ function mouseDownAt(el: HTMLElement, clientX: number, clientY: number) {
 
 function moveDocument(clientX: number, clientY: number) {
   document.dispatchEvent(new MouseEvent("mousemove", { clientX, clientY, bubbles: true }));
+}
+
+function mouseUp() {
+  document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
 }
 
 function columnWidths(table: HTMLElement): string[] {
@@ -173,7 +179,7 @@ describe("drag to resize", () => {
 
     mouseDownAt(child, 198, 120);
     moveDocument(238, 120);
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    mouseUp();
 
     expect(boundaryHighlight()!.style.display).toBe("none");
 
@@ -198,13 +204,22 @@ describe("drag to resize", () => {
   });
 
   it("resizes the last column a merged cell covers, not the one it starts in", () => {
-    const table = makeTable("hug,50px", "hug,hug", 'data-span-x="2"');
-    const cells = layOutGrid(table);
-    (cells[1] as HTMLElement).classList.add("bloom-skip");
-    // The merged cell's rect covers both columns: 100..300.
-    stubRect(cells[0], 100, 100, 300, 150);
-    stubRect(cells[0].firstElementChild as HTMLElement, 100, 100, 300, 150);
-    const child = cells[0].firstElementChild as HTMLElement;
+    // Three columns, so that the merge of the first two ends at a boundary
+    // between columns rather than at the table's outline.
+    document.body.innerHTML = `
+      <div class="bloom-table" data-column-widths="hug,50px,hug" data-row-heights="hug">
+        <div class="bloom-cell" data-span-x="2"><div contenteditable>1</div></div>
+        <div class="bloom-cell bloom-skip"><div contenteditable>2</div></div>
+        <div class="bloom-cell"><div contenteditable>3</div></div>
+      </div>`;
+    const table = document.querySelector(".bloom-table") as HTMLElement;
+    attachTable(table);
+    stubRect(table, 100, 100, 400, 150);
+    const merged = table.querySelector<HTMLElement>(".bloom-cell")!;
+    const child = merged.firstElementChild as HTMLElement;
+    // The merged cell's rect covers columns 0 and 1: 100..300.
+    stubRect(merged, 100, 100, 300, 150);
+    stubRect(child, 100, 100, 300, 150);
 
     mouseDownAt(child, 298, 120);
     moveDocument(308, 120);
@@ -213,8 +228,107 @@ describe("drag to resize", () => {
     // column 0 (whose boundary sits inside the merge) is left alone.
     expect(columnWidths(table)[0]).toBe("hug");
     expect(parseFloat(columnWidths(table)[1])).toBeCloseTo(60, 1);
+    expect(columnWidths(table)[2]).toBe("hug");
+
+    mouseUp();
+    detachTable(table);
+  });
+
+  it("offers no resize at the table's outline: the last column's right edge or the last row's bottom", () => {
+    const table = makeTable("100px,100px", "40px,40px");
+    const cells = layOutGrid(table);
+    const bottomRight = cells[3].firstElementChild as HTMLElement; // rect 200..300 x 150..200
+
+    // Hovering the right edge, the bottom edge and the corner shows no resize cursor or line.
+    for (const [x, y] of [
+      [298, 170],
+      [240, 198],
+      [298, 198],
+    ]) {
+      bottomRight.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: y, bubbles: true }));
+      expect(bottomRight.style.cursor).toBe("");
+      expect(boundaryHighlight()?.style.display ?? "none").toBe("none");
+    }
+
+    // Pressing and dragging there changes nothing.
+    mouseDownAt(bottomRight, 298, 198);
+    moveDocument(338, 238);
+    mouseUp();
+    expect(table.getAttribute("data-column-widths")).toBe("100px,100px");
+    expect(table.getAttribute("data-row-heights")).toBe("40px,40px");
+
+    // Nor does a double-click, which would otherwise make the track hug its content.
+    bottomRight.dispatchEvent(new MouseEvent("dblclick", { clientX: 298, clientY: 198, bubbles: true }));
+    expect(table.getAttribute("data-column-widths")).toBe("100px,100px");
+    expect(table.getAttribute("data-row-heights")).toBe("40px,40px");
+    expect(tableHistoryManager.canUndo(table)).toBe(false);
 
     detachTable(table);
+  });
+
+  it("lets the last row be resized when the rows end short of the table's bottom", () => {
+    // Rows that hug their text leave empty table below them. Their last line is
+    // then inside the table, not its outline, so it can still be dragged.
+    const table = makeTable("hug,hug", "hug,hug");
+    const cells = layOutGrid(table);
+    stubRect(table, 100, 100, 300, 260); // 60px of empty table below row 1
+    const child = cells[2].firstElementChild as HTMLElement; // row 1 is y=150..200
+
+    mouseDownAt(child, 140, 198);
+    moveDocument(140, 218);
+    mouseUp();
+
+    const heights = (table.getAttribute("data-row-heights") || "").split(",");
+    expect(heights[0]).toBe("hug");
+    expect(heights[1]).toMatch(/^[0-9]+(\.[0-9])?mm$/);
+    // The row was measured at its 50px when the drag began, and grew by 20px.
+    expect(parseFloat(heights[1])).toBeCloseTo(70 * (25.4 / 96), 1);
+
+    detachTable(table);
+  });
+
+  it("hands a nested table's outline to the table that holds it", () => {
+    // The outer table is two columns of 100 and one row; its first cell holds a
+    // nested table of two columns of 50, filling the cell.
+    document.body.innerHTML = `
+      <div class="bloom-table" id="outer" data-column-widths="100px,100px" data-row-heights="hug">
+        <div class="bloom-cell" id="host" data-content-type="table">
+          <div class="bloom-table" id="inner" data-column-widths="hug,hug" data-row-heights="hug">
+            <div class="bloom-cell"><div contenteditable>a</div></div>
+            <div class="bloom-cell" id="innerLast"><div contenteditable>b</div></div>
+          </div>
+        </div>
+        <div class="bloom-cell"><div contenteditable>2</div></div>
+      </div>`;
+    const outer = document.getElementById("outer")!;
+    const inner = document.getElementById("inner")!;
+    attachTable(outer);
+    stubRect(outer, 100, 100, 300, 150);
+    stubRect(inner, 100, 100, 200, 150);
+    stubRect(document.getElementById("host")!, 100, 100, 200, 150);
+    const innerLast = document.getElementById("innerLast")!;
+    const innerLastChild = innerLast.firstElementChild as HTMLElement;
+    stubRect(innerLast, 150, 100, 200, 150);
+    stubRect(innerLastChild, 150, 100, 200, 150);
+
+    // The nested table's right edge is the host cell's right edge, the boundary
+    // between the outer table's two columns, so the drag resizes outer column 0.
+    mouseDownAt(innerLastChild, 198, 120);
+    moveDocument(218, 120);
+    mouseUp();
+
+    expect(parseFloat(columnWidths(outer)[0])).toBeCloseTo(120, 1);
+    expect(columnWidths(outer)[1]).toBe("100px");
+    expect(inner.getAttribute("data-column-widths")).toBe("hug,hug");
+
+    // Its bottom edge is the outer table's bottom too (one row), so nothing resizes there.
+    mouseDownAt(innerLastChild, 170, 148);
+    moveDocument(170, 178);
+    mouseUp();
+    expect(outer.getAttribute("data-row-heights")).toBe("hug");
+    expect(inner.getAttribute("data-row-heights")).toBe("hug");
+
+    detachTable(outer);
   });
 
   it("ends an in-flight drag when the table is detached", () => {
@@ -244,7 +358,7 @@ describe("drag to resize", () => {
 
     mouseDownAt(child, 198, 120);
     moveDocument(238, 120); // 40px: well past the 3px movement threshold
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    mouseUp();
 
     expect(parseFloat(columnWidths(table)[0])).toBeCloseTo(140, 1);
     expect(tableHistoryManager.getLastOperationLabel()).toBe("Resize Column");
@@ -266,7 +380,7 @@ describe("drag to resize", () => {
 
     mouseDownAt(child, 198, 120);
     moveDocument(200, 120); // 2px: below the movement threshold
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    mouseUp();
 
     expect(tableHistoryManager.canUndo(table)).toBe(false);
     expect(document.body.style.cursor).toBe("default"); // latch released anyway
@@ -284,28 +398,28 @@ describe("drag to resize", () => {
 
     expect(columnWidths(table)[0]).toBe("50px");
 
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    mouseUp();
     detachTable(table);
   });
 
   it("commits a row drag as an mm height, undoable back to the original", () => {
-    const table = makeTable("hug,hug", "hug,30px");
+    const table = makeTable("hug,hug", "30px,hug");
     const cells = layOutGrid(table);
-    const child = cells[2].firstElementChild as HTMLElement; // row 1 starts at y=150
+    const child = cells[0].firstElementChild as HTMLElement; // row 0 is y=100..150
 
-    mouseDownAt(child, 140, 198); // bottom edge of row 1 (rect 150..200)
-    moveDocument(140, 218); // +20px
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    mouseDownAt(child, 140, 148); // bottom edge of row 0
+    moveDocument(140, 168); // +20px
+    mouseUp();
 
     const heights = (table.getAttribute("data-row-heights") || "").split(",");
     // Rows are stored in mm: 30px + 20px = 50px ≈ 13.2mm.
-    expect(heights[1]).toMatch(/^[0-9]+(\.[0-9])?mm$/);
-    expect(parseFloat(heights[1])).toBeCloseTo(50 * (25.4 / 96), 1);
+    expect(heights[0]).toMatch(/^[0-9]+(\.[0-9])?mm$/);
+    expect(parseFloat(heights[0])).toBeCloseTo(50 * (25.4 / 96), 1);
     expect(tableHistoryManager.getLastOperationLabel()).toBe("Resize Row");
-    expect(lastHistoryDetail()).toMatch(/^row 2 to [0-9]+(\.[0-9])?mm$/);
+    expect(lastHistoryDetail()).toMatch(/^row 1 to [0-9]+(\.[0-9])?mm$/);
 
     expect(tableHistoryManager.undo(table)).toBe(true);
-    expect((table.getAttribute("data-row-heights") || "").split(",")[1]).toBe("30px");
+    expect((table.getAttribute("data-row-heights") || "").split(",")[0]).toBe("30px");
 
     detachTable(table);
   });
@@ -370,7 +484,7 @@ describe("drag to resize", () => {
     // delta is doubled to compensate: 100px + 2*20px.
     expect(parseFloat(columnWidths(table)[0])).toBeCloseTo(140, 1);
 
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    mouseUp();
     detachTable(table);
   });
 
@@ -390,7 +504,7 @@ describe("drag to resize", () => {
     } finally {
       log.mockRestore();
       info.mockRestore();
-      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      mouseUp();
       detachTable(table);
     }
   });

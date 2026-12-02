@@ -31,48 +31,89 @@ function makeSizeRule(size: string, minimum: string): string {
   return s;
 }
 
-/** The number in a "120px" width, or null for any other kind of width. */
-function pixelWidth(size: string): number | null {
-  const match = /^(\d+(?:\.\d+)?)px$/.exec((size || "").trim());
-  return match ? parseFloat(match[1]) : null;
+export const PX_PER_MM = 96 / 25.4;
+
+/** The size in pixels of a "120px" or "30mm" track, or null for any other kind of size. */
+export function fixedSizeInPixels(size: string): number | null {
+  const match = /^(\d+(?:\.\d+)?)(px|mm)$/i.exec((size || "").trim());
+  if (!match) return null;
+  const value = parseFloat(match[1]);
+  return match[2].toLowerCase() === "mm" ? value * PX_PER_MM : value;
 }
 
 /**
- * The column half of the grid template.
- *
- * No column track may be wider than the space the table itself has: the grid
- * overflows its own box otherwise, and the host clips the right-hand column.
- * Two kinds of track can do that when the container loses space.
- *
- * A "fill" or "hug" column carries a floor of MIN_COLUMN_WIDTH so that a column
- * stays wide enough to use, and N of them need N * 60px. Where the table has
- * less than that, the floor drops to an equal share of what there is, so the
- * columns divide the table between them instead of overflowing it.
- *
- * A column given a width in pixels keeps that width while it fits. Past that,
- * every pixel column shrinks by the same proportion, so the relative widths a
- * person set by dragging boundaries survive a container that has lost space.
- * The alternative, dropping such a column back to "fill", would throw those
- * widths away.
- *
- * Both rules are written as CSS min() against the table's own width, so the
- * table re-fits whenever its container changes, with nothing to observe and
- * nothing to recompute.
+ * The gap that render() applies along one axis: the first non-zero entry of
+ * data-gap-x or data-gap-y, since a CSS grid's gap is the same between every
+ * pair of tracks. Null when there is none.
  */
-function buildColumnTemplate(widths: string[], nested: boolean): string {
-  const pixels = widths.map(pixelWidth);
-  const totalPixels = pixels.reduce<number>((sum, px) => sum + (px ?? 0), 0);
-  // A nested table is pinned to its host cell, which owns the space; it takes a
-  // zero floor and its pixel widths as authored (see buildRenderModel).
-  const minimum = nested
-    ? "0"
-    : `min(${MIN_COLUMN_WIDTH},calc(100% / ${widths.length}))`;
-  return widths
-    .map((width, index) => {
-      const px = pixels[index];
-      if (px === null) return makeSizeRule(width, minimum);
-      if (nested || totalPixels <= 0) return width.trim();
-      return `min(${width.trim()},calc(100% * ${px} / ${totalPixels}))`;
+function firstGap(tokens: string[]): string | null {
+  for (const t of tokens) {
+    const s = (t || "").trim();
+    if (s && s !== "0" && s !== "0px") return s;
+  }
+  return null;
+}
+
+/** A pixel count short enough to read in a template, and exact enough to lay out. */
+function formatPixels(px: number): string {
+  return String(Math.round(px * 1000) / 1000);
+}
+
+/**
+ * One half of the grid template: the columns, or the rows.
+ *
+ * A table is exactly the size of its container (bloom-table.css makes it 100%
+ * each way), so no set of tracks may add up to more than the table: the grid
+ * would overflow its own box, past the outline of the table. So the tracks share
+ * the table out this way:
+ *
+ * A track of a fixed size (px or mm, which is what a drag sets) keeps that size
+ * while the fixed tracks fit in the table together. Past that, every fixed track
+ * shrinks by the same proportion, so the sizes a person set keep their relation
+ * to each other in a container that has lost space; the alternative, dropping
+ * such a track back to "fill", would throw those sizes away.
+ *
+ * A "fill" or "hug" track carries a floor of `standardMinimum`, so that it stays
+ * big enough to use, but only out of the space the fixed tracks leave: where
+ * that is less than one floor each, they share it equally, down to nothing when
+ * the fixed tracks take it all. A person who drags a line far enough gets a
+ * very thin track rather than a table that spills out of its container.
+ *
+ * What the tracks share is the table less the gaps between them. `gap` is the
+ * gap render() applies along this axis from data-gap-x or data-gap-y, if any; a
+ * gap set only through the --gap CSS variable is not known here and is not
+ * allowed for.
+ *
+ * Both rules are CSS min() and max() against the table's own size, so the table
+ * re-fits whenever its container changes, with nothing to observe and nothing to
+ * recompute. The percentages need the table's size to be definite, which it is
+ * wherever its container's is.
+ *
+ * A nested table is pinned to its host cell, which owns the space; it takes a
+ * zero floor and its fixed sizes as authored (see buildRenderModel).
+ */
+function buildTrackTemplate(
+  sizes: string[],
+  standardMinimum: string,
+  nested: boolean,
+  gap: string | null,
+): string {
+  if (nested) return sizes.map((size) => makeSizeRule(size, "0")).join(" ");
+  const fixed = sizes.map(fixedSizeInPixels);
+  const totalFixed = fixed.reduce<number>((sum, px) => sum + (px ?? 0), 0);
+  const flexibleCount = sizes.filter((size) => ["hug", "fill"].includes(size.trim())).length;
+  const space = gap && sizes.length > 1 ? `(100% - ${sizes.length - 1} * ${gap})` : "100%";
+  const minimum =
+    totalFixed > 0
+      ? `min(${standardMinimum},max(0px,calc((${space} - ${formatPixels(totalFixed)}px) / ${flexibleCount})))`
+      : `min(${standardMinimum},calc(${space} / ${flexibleCount}))`;
+  return sizes
+    .map((size, index) => {
+      const px = fixed[index];
+      if (px === null) return makeSizeRule(size, minimum);
+      // Only zero-sized fixed tracks: nothing to share out.
+      if (totalFixed <= 0) return size.trim();
+      return `min(${size.trim()},calc(${space} * ${formatPixels(px)} / ${formatPixels(totalFixed)}))`;
     })
     .join(" ");
 }
@@ -196,14 +237,21 @@ export function buildRenderModel(table: HTMLElement): RenderModel {
 
   // A nested table must never be wider or taller than its host cell: the cell
   // owns the space (bloom-table.css pins the table to the cell with inset:0 and
-  // overflow:hidden). The top-level minimums would give N tracks a floor of
-  // N*60px, and once that exceeds the host cell the over-constrained absolute
-  // box shifts left and the first columns vanish outside the cell. So nested
-  // tracks get a zero minimum and genuinely share whatever the cell has.
+  // overflow:hidden). Its tracks get a zero minimum and genuinely share whatever
+  // the cell has.
   const nestedSizing = isNestedTable(table);
-  const minRow = nestedSizing ? "0" : MIN_ROW_HEIGHT;
-  const templateColumns = buildColumnTemplate(columnWidths, nestedSizing);
-  const templateRows = rowHeights.map((x) => makeSizeRule(x, minRow)).join(" ");
+  const templateColumns = buildTrackTemplate(
+    columnWidths,
+    MIN_COLUMN_WIDTH,
+    nestedSizing,
+    firstGap(getGapX(table)),
+  );
+  const templateRows = buildTrackTemplate(
+    rowHeights,
+    MIN_ROW_HEIGHT,
+    nestedSizing,
+    firstGap(getGapY(table)),
+  );
 
   const cells = getCells(table);
   const spans = cells.map((cell, index) => {
@@ -558,13 +606,6 @@ export function render(table: HTMLElement): void {
   // authored gaps actually produce spacing (previously they only influenced border
   // sided-painting). CSS grid gap is uniform per axis, so we use the first specified
   // value; per-boundary variation is still only honored by the border logic.
-  const firstGap = (tokens: string[]): string | null => {
-    for (const t of tokens) {
-      const s = (t || "").trim();
-      if (s && s !== "0" && s !== "0px") return s;
-    }
-    return null;
-  };
   const colGap = firstGap(getGapX(table));
   const rowGap = firstGap(getGapY(table));
   if (colGap) table.style.columnGap = colGap;
