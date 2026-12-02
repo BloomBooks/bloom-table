@@ -471,9 +471,10 @@ describe("drag to resize", () => {
 
   it("gives a nested column divider priority over the outer row at its foot", () => {
     // The host cell sits in the first of two outer rows, so the nested table's
-    // bottom (its outline) is the boundary between the outer rows. At the foot
-    // of the nested table's column divider a press is near both edges; the
-    // nested divider, the nearer line of the two tables, wins.
+    // bottom edge lies on the line between the outer rows. The nested table's
+    // column divider ends on that line; a press at that junction is near both
+    // the nested column line and the outer row line, and resizes the nested
+    // column.
     const { outer, inner } = layOutNestedInHost(0);
     outer.setAttribute("data-row-heights", "hug,hug");
     outer.insertAdjacentHTML(

@@ -612,9 +612,12 @@ export class DragToResize {
         ? this.resizeInfoForEdge(cell, "right")
         : null;
     if (!bottom || !right) return bottom ?? right;
-    // Near both: the line of the inner table wins, as at the foot of a nested
-    // table's column divider, whose bottom is handed out to the table holding
-    // it; between two lines of one table, the row does.
+    // Near both a row line and a column line: usually the row wins. The two can
+    // belong to different tables where a nested table's column divider ends on
+    // the nested table's bottom edge. That edge lies on the host cell's bottom,
+    // so it resolves to a row line of the outer table, while the divider is a
+    // column line of the nested table. At that junction the nested table's
+    // column wins, so the press resizes the column it was aimed at.
     return bottom.table !== right.table && bottom.table.contains(right.table) ? right : bottom;
   }
 
@@ -625,10 +628,10 @@ export class DragToResize {
    * never make the tracks bigger than the table (see growthLimit), so at the
    * outline of a full table it can only shrink the last track.
    *
-   * A nested table fills its host cell, so its outline (an edge lying on the
-   * nested table's own box) is the host cell's edge on the same side, which may
-   * be a boundary between tracks of the table that holds it; that is asked of
-   * the host cell in turn.
+   * A nested table fills its host cell, so an edge on the nested table's own
+   * outline lies on the host cell's edge on the same side: the two are one line.
+   * Only the table holding the cell can move that line (the nested table always
+   * fills the cell), so the edge is asked of the host cell in turn.
    */
   private resizeInfoForEdge(cell: HTMLElement, side: "bottom" | "right"): ResizeInfo | null {
     const table = cell.closest<HTMLElement>(".bloom-table");
