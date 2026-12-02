@@ -4,11 +4,11 @@ import {
   fixedSizeInPixels,
   isFlexibleSize,
   MIN_ROW_HEIGHT_PX,
-  PX_PER_MM,
   render,
   trackFloorPx,
 } from "./table-renderer";
-import { getColumnWidths, getRowHeights, getSpan } from "./table-model";
+import { getSpan } from "./table-model";
+import { fixedSizeToken, measureTrack, screenScale, trackSizes } from "./track-measure";
 import { hostCellOf } from "./current-table";
 import {
   showResizeBoundaryHighlight,
@@ -65,59 +65,6 @@ interface ResizeInfo {
   // column. Measured here so callers showing the highlight need not re-measure.
   boundary: number;
   table: HTMLElement;
-}
-
-function formatMm(px: number): string {
-  const mm = px / PX_PER_MM;
-  // one decimal place like "2.1mm"
-  return `${mm.toFixed(1)}mm`;
-}
-
-/**
- * How many screen pixels one of the table's CSS pixels covers. A host may zoom
- * the page with a CSS transform (Bloom does), which scales every rect and every
- * pointer movement but not the sizes the table stores. 1 where the table has no
- * layout to measure.
- */
-function screenScale(table: HTMLElement): number {
-  const cssWidth = table.offsetWidth;
-  return cssWidth > 0 ? table.getBoundingClientRect().width / cssWidth : 1;
-}
-
-function trackSizes(table: HTMLElement, type: "row" | "column"): string[] {
-  return type === "column" ? getColumnWidths(table) : getRowHeights(table);
-}
-
-/**
- * The size, in CSS px, a track is drawn at. The grid's computed template gives
- * every track's used size, unscaled; where it doesn't (a test DOM with no
- * layout), a cell lying in that track alone, then the stored size.
- */
-function measureTrack(
-  table: HTMLElement,
-  type: "row" | "column",
-  index: number,
-  scale: number,
-): number {
-  const sizes = trackSizes(table, type);
-  const style = getComputedStyle(table);
-  const used = (type === "column" ? style.gridTemplateColumns : style.gridTemplateRows)
-    .trim()
-    .split(/\s+/);
-  if (used.length === sizes.length && used.every((token) => /^\d+(\.\d+)?px$/.test(token))) {
-    return parseFloat(used[index]);
-  }
-  for (const cell of getTableCells(table)) {
-    if (cell.classList.contains("bloom-skip")) continue;
-    const span = getSpan(cell);
-    if ((type === "column" ? span.x : span.y) !== 1) continue;
-    const { row, column } = getRowAndColumn(table, cell);
-    if ((type === "column" ? column : row) !== index) continue;
-    const rect = cell.getBoundingClientRect();
-    const size = (type === "column" ? rect.width : rect.height) / scale;
-    if (size > 0) return size;
-  }
-  return fixedSizeInPixels(sizes[index]) ?? (type === "column" ? 100 : 30);
 }
 
 /**
@@ -568,7 +515,7 @@ export class DragToResize {
     if (Math.abs(size - state.baseSize) < 0.5) return state.originalValue;
     if (state.fillsAtLimit && size >= state.limit - 0.5) return "fill";
     // Columns are stored in px, rows in mm.
-    return state.dragType === "column" ? `${size}px` : formatMm(size);
+    return fixedSizeToken(state.dragType!, size);
   }
 
   /** Write the dragged track's size for a drag of `delta` px, and redraw the table. */

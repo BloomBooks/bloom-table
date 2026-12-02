@@ -9,8 +9,8 @@ import rowHugIcon from "./icons/row-hug.svg";
 import RadioGroup, { RadioOption } from "./RadioGroup";
 import { subTitleStyle } from "./sectionStyles";
 import Section from "./Section";
-// import Slider from "./Slider"; // disabled: rows are sized by dragging dividers
 import { clearPulse, pulseRow } from "../pulse-highlight";
+import { fixedSizeFor, isFixedSize } from "../track-measure";
 import { useClearPulseOnUnmount } from "./useClearPulseOnUnmount";
 
 type Props = {
@@ -56,7 +56,7 @@ export const RowSection: React.FC<Props> = ({
       const h = typeof raw === "string" ? raw.trim() : raw;
       if (h === "hug") selectedSize = "hug";
       else if (h === "fill") selectedSize = "grow";
-      else if (/(px|mm)$/i.test(h)) {
+      else if (isFixedSize(h)) {
         selectedSize = "fixed";
         const mmMatch = h.match(/^(\d+(?:\.\d+)?)mm$/i);
         fixedLabel = mmMatch ? `${mmMatch[1]}\nmm` : h;
@@ -77,10 +77,7 @@ export const RowSection: React.FC<Props> = ({
     if (id === "grow") controller.setRowHeight(rowIndex, "fill");
     else if (id === "hug") controller.setRowHeight(rowIndex, "hug");
     else if (id === "fixed") {
-      // Keep existing fixed value if present; otherwise set a default 10mm
-      const current = (controller.getRowHeight(rowIndex) || "").trim();
-      const next = current && /(px|mm)$/i.test(current) ? current : "10mm";
-      controller.setRowHeight(rowIndex, next);
+      controller.setRowHeight(rowIndex, fixedSizeFor(table, "row", rowIndex));
     }
   };
 
@@ -121,31 +118,6 @@ export const RowSection: React.FC<Props> = ({
         value={selectedSize}
         onChange={onChangeSize}
       />
-      {/* Fixed-height slider disabled: users now size rows by dragging the
-          divider between rows directly. Kept here (commented out) in case we
-          want to restore a numeric control later.
-      <div className="px-4 pt-1 flex items-center gap-2">
-        <span className="text-sm opacity-80" style={{ minWidth: 36 }}>
-          Fixed
-        </span>
-        <Slider
-          className="flex-1"
-          aria-label="Row height"
-          min={20}
-          max={300}
-          unit="px"
-          value={firstPx(fixedValue) || 40}
-          onChange={(v) => {
-            if (!table || !currentCell) return;
-            const activeAttr = table.getAttribute("data-ui-active-row-index");
-            const rowIndex = activeAttr ? parseInt(activeAttr, 10) : api.getRowIndex(currentCell);
-            // Dragging the slider sets a fixed (px) height, switching the row out
-            // of hug/grow.
-            new api.BloomTable(table).setRowHeight(rowIndex, `${v}px`);
-          }}
-        />
-      </div>
-      */}
     </Section>
   );
 };
