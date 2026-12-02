@@ -72,7 +72,7 @@ describe("table-renderer", () => {
     addCell(table);
     const model = buildRenderModel(table);
     expect(model.templateColumns).toBe(
-      "min(200px,calc(100% * 200 / 300)) min(100px,calc(100% * 100 / 300))",
+      "minmax(min(200px,calc(100% * 200 / 300)),200px) minmax(min(100px,calc(100% * 100 / 300)),100px)",
     );
   });
 
@@ -86,8 +86,8 @@ describe("table-renderer", () => {
     for (let i = 0; i < 4; i++) addCell(table);
     const floor = "min(60px,max(0px,calc((100% - 213.386px) / 2)))";
     expect(buildRenderModel(table).templateColumns).toBe(
-      `minmax(${floor},1fr) min(100px,calc(100% * 100 / 213.386)) ` +
-        `minmax(${floor},max-content) min(30mm,calc(100% * 113.386 / 213.386))`,
+      `minmax(${floor},1fr) minmax(min(100px,calc(100% * 100 / 213.386)),100px) ` +
+        `minmax(${floor},max-content) minmax(min(30mm,calc(100% * 113.386 / 213.386)),30mm)`,
     );
   });
 
@@ -100,7 +100,7 @@ describe("table-renderer", () => {
     table.setAttribute("data-row-heights", "20mm,10mm,fill");
     for (let i = 0; i < 3; i++) addCell(table);
     expect(buildRenderModel(table).templateRows).toBe(
-      "min(20mm,calc(100% * 75.591 / 113.386)) min(10mm,calc(100% * 37.795 / 113.386)) " +
+      "minmax(min(20mm,calc(100% * 75.591 / 113.386)),20mm) minmax(min(10mm,calc(100% * 37.795 / 113.386)),10mm) " +
         "minmax(min(20px,max(0px,calc((100% - 113.386px) / 1))),1fr)",
     );
   });
@@ -116,7 +116,7 @@ describe("table-renderer", () => {
     for (let i = 0; i < 4; i++) addCell(table);
     const model = buildRenderModel(table);
     expect(model.templateRows).toBe(
-      "min(300px,calc((100% - 1 * 10px) * 300 / 600)) min(300px,calc((100% - 1 * 10px) * 300 / 600))",
+      "minmax(min(300px,calc((100% - 1 * 10px) * 300 / 600)),300px) minmax(min(300px,calc((100% - 1 * 10px) * 300 / 600)),300px)",
     );
     expect(model.templateColumns).toBe(
       "minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr) minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr)",
@@ -603,11 +603,11 @@ describe("table-renderer", () => {
     const m = buildRenderModel(g);
     expect(m.templateColumns).toBe(
       "minmax(min(60px,max(0px,calc((100% - 100px) / 2))),max-content) " +
-        "min(100px,calc(100% * 100 / 100)) " +
+        "minmax(min(100px,calc(100% * 100 / 100)),100px) " +
         "minmax(min(60px,max(0px,calc((100% - 100px) / 2))),1fr)",
     );
     expect(m.templateRows).toBe(
-      "min(20px,calc(100% * 20 / 20)) minmax(min(20px,max(0px,calc((100% - 20px) / 1))),max-content)",
+      "minmax(min(20px,calc(100% * 20 / 20)),20px) minmax(min(20px,max(0px,calc((100% - 20px) / 1))),max-content)",
     );
   });
 
@@ -621,10 +621,10 @@ describe("table-renderer", () => {
     render(g);
 
     expect(g.style.gridTemplateColumns).toBe(
-      "min(100px,calc(100% * 100 / 200)) min(100px,calc(100% * 100 / 200))",
+      "minmax(min(100px,calc(100% * 100 / 200)),100px) minmax(min(100px,calc(100% * 100 / 200)),100px)",
     );
     expect(g.style.gridTemplateRows).toBe(
-      "min(30px,calc(100% * 30 / 60)) min(30px,calc(100% * 30 / 60))",
+      "minmax(min(30px,calc(100% * 30 / 60)),30px) minmax(min(30px,calc(100% * 30 / 60)),30px)",
     );
     expect(a.style.getPropertyValue("--span-x")).toBe("2");
     expect(a.style.getPropertyValue("--span-y")).toBe("1");

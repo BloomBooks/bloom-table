@@ -86,8 +86,15 @@ function formatPixels(px: number): string {
  *
  * Both rules are CSS min() and max() against the table's own size, so the table
  * re-fits whenever its container changes, with nothing to observe and nothing to
- * recompute. The percentages need the table's size to be definite, which it is
- * wherever its container's is.
+ * recompute.
+ *
+ * A container need not give the table a definite height. Then the grid treats
+ * the percentages as auto while it works out its own height, and resolves them
+ * against that height afterwards. So a fixed track is written as
+ * minmax(<its share>, <its size>) rather than min(<its size>, <its share>): the
+ * maximum makes the grid as tall as the fixed tracks, against which each share
+ * resolves to the track's own size. With min() alone the grid would be only as
+ * tall as its content, and every fixed track would shrink to fit that.
  *
  * A nested table is pinned to its host cell, which owns the space; it takes a
  * zero floor and its fixed sizes as authored (see buildRenderModel).
@@ -113,7 +120,8 @@ function buildTrackTemplate(
       if (px === null) return makeSizeRule(size, minimum);
       // Only zero-sized fixed tracks: nothing to share out.
       if (totalFixed <= 0) return size.trim();
-      return `min(${size.trim()},calc(${space} * ${formatPixels(px)} / ${formatPixels(totalFixed)}))`;
+      const share = `calc(${space} * ${formatPixels(px)} / ${formatPixels(totalFixed)})`;
+      return `minmax(min(${size.trim()},${share}),${size.trim()})`;
     })
     .join(" ");
 }

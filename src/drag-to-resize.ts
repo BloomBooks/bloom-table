@@ -20,6 +20,17 @@ interface DragState {
   baseDimension?: number; // Store the original width/height for "hug" values
 }
 
+interface ResizeInfo {
+  type: "row" | "column";
+  element: HTMLElement;
+  currentValue: string;
+  index: number;
+  // The line a drag would move, in viewport coordinates: y for a row, x for a
+  // column. Measured here so callers showing the highlight need not re-measure.
+  boundary: number;
+  table: HTMLElement;
+}
+
 function formatMm(px: number): string {
   const mm = px / PX_PER_MM;
   // one decimal place like "2.1mm"
@@ -220,7 +231,7 @@ export class DragToResize {
   };
 
   private startResize(
-    resizeInfo: NonNullable<ReturnType<DragToResize["getResizeInfo"]>>,
+    resizeInfo: ResizeInfo,
     event: MouseEvent,
   ): void {
     {
@@ -540,107 +551,91 @@ export class DragToResize {
       baseDimension: undefined,
     };
   }
-  private getResizeInfo(
-    target: HTMLElement,
-    event: MouseEvent,
-  ): {
-    type: "row" | "column";
-    element: HTMLElement;
-    currentValue: string;
-    index: number;
-    // The line a drag would move, in viewport coordinates: y for a row, x for a
-    // column. Measured here so callers showing the highlight need not re-measure.
-    boundary: number;
-    table: HTMLElement;
-  } | null {
+  /** Which resize a press at this point on `target` would begin, or null for none. */
+  private getResizeInfo(target: HTMLElement, event: MouseEvent): ResizeInfo | null {
     const cell = target.closest<HTMLElement>(".bloom-cell");
-
     if (!cell) {
       return null;
-    }
-    const table = cell.closest<HTMLElement>(".bloom-table");
-    if (!table) {
-      throw new Error("getResizeInfo: Could not find parent table.");
     }
 
     const rect = cell.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    // console.info(`getResizeInfo: target=${this.tagInfo(target)}`);
-    // console.info(`boudingClientRect:${JSON.stringify(rect)} x:${x}, y:${y}`);
+
+    const edgeThreshold = 5; // pixels from edge to trigger resize
+    // Only a cell's bottom and right edges are bands; its top and left edges are
+    // the bottom and right of its neighbours. A press near both resizes the row.
+    if (y >= rect.height - edgeThreshold && y <= rect.height) {
+      const info = this.resizeInfoForEdge(cell, "bottom");
+      if (info) return info;
+    }
+    if (x >= rect.width - edgeThreshold && x <= rect.width) {
+      return this.resizeInfoForEdge(cell, "right");
+    }
+    return null;
+  }
+
+  /**
+   * The resize that the bottom or right edge of `cell` offers, or null for none.
+   *
+   * The table's size is its container's (bloom-table.css makes it 100% each
+   * way), so the table's outline is not something a drag may move. An edge is on
+   * the outline when it lies on the table's own box, which is a matter of where
+   * it is, not of which track it ends: rows that hug their text, or fixed tracks
+   * that add up to less than the table, end short of the box, and the last of
+   * them is then a line inside the table that may be dragged.
+   *
+   * A nested table fills its host cell, so its outline is the host cell's edge on
+   * the same side, which may be a boundary between tracks of the table that holds
+   * it; that is asked of the host cell in turn.
+   */
+  private resizeInfoForEdge(cell: HTMLElement, side: "bottom" | "right"): ResizeInfo | null {
+    const table = cell.closest<HTMLElement>(".bloom-table");
+    if (!table) {
+      throw new Error("resizeInfoForEdge: Could not find parent table.");
+    }
+    const rect = cell.getBoundingClientRect();
+    const tableRect = table.getBoundingClientRect();
+    const outlineTolerance = 1; // sub-pixel layout and rounding
+    const onOutline =
+      side === "bottom"
+        ? rect.bottom >= tableRect.bottom - outlineTolerance
+        : rect.right >= tableRect.right - outlineTolerance;
+    if (onOutline) {
+      const hostCell = hostCellOf(table);
+      return hostCell ? this.resizeInfoForEdge(hostCell, side) : null;
+    }
 
     // A merged cell's rect covers several tracks, so its visible right/bottom
     // edge belongs to the last track it covers, not the one it starts in.
-    const spanX = Math.max(1, parseInt(cell.getAttribute("data-span-x") || "1", 10) || 1);
-    const spanY = Math.max(1, parseInt(cell.getAttribute("data-span-y") || "1", 10) || 1);
-
-    const edgeThreshold = 5; // pixels from edge to trigger resize
-    const nearBottom = y >= rect.height - edgeThreshold && y <= rect.height;
-    const nearRight = x >= rect.width - edgeThreshold && x <= rect.width;
-    if (!nearBottom && !nearRight) return null;
-
-    // The table's size is its container's (bloom-table.css makes it 100% each
-    // way), so the table's outline is not something a drag may move. An edge is
-    // on the outline when it lies on the table's own box, which is a matter of
-    // where it is, not of which track it ends: rows that hug their text, or fixed
-    // tracks that add up to less than the table, end short of the box, and the
-    // last of them is then a line inside the table that may be dragged.
-    const tableRect = table.getBoundingClientRect();
-    const outlineTolerance = 1; // sub-pixel layout and rounding
-    const bottomIsOutline = rect.bottom >= tableRect.bottom - outlineTolerance;
-    const rightIsOutline = rect.right >= tableRect.right - outlineTolerance;
-
-    // Check if we're near the bottom edge (row resize)
-    if (nearBottom && !bottomIsOutline) {
-      // Determine which row this cell's bottom edge belongs to
-      const { row: startRow } = getRowAndColumn(table, cell);
+    const { row: startRow, column: startColumn } = getRowAndColumn(table, cell);
+    if (side === "bottom") {
+      const spanY = Math.max(1, parseInt(cell.getAttribute("data-span-y") || "1", 10) || 1);
       const rowIndex = startRow + spanY - 1;
-      if (rowIndex >= 0) {
-        // For row resizing, we need to get/set data-row-height on the table itself
-        // but track which row we're resizing
-        const currentRowHeights = table.getAttribute("data-row-heights") || "";
-        const rowHeights = currentRowHeights.split(",");
-        const currentHeight = rowIndex < rowHeights.length ? rowHeights[rowIndex] : "hug";
-
-        return {
-          type: "row",
-          element: table, // We store height info on the table, not individual cells
-          currentValue: currentHeight,
-          index: rowIndex,
-          boundary: rect.bottom,
-          table,
-        };
-      }
+      if (rowIndex < 0) return null;
+      // Row heights are stored on the table, not on individual cells.
+      const rowHeights = (table.getAttribute("data-row-heights") || "").split(",");
+      return {
+        type: "row",
+        element: table,
+        currentValue: rowIndex < rowHeights.length ? rowHeights[rowIndex] : "hug",
+        index: rowIndex,
+        boundary: rect.bottom,
+        table,
+      };
     }
-
-    // Check if we're near the right edge (column resize)
-    if (nearRight && !rightIsOutline) {
-      const { column: startColumn } = getRowAndColumn(table, cell);
-      const columnIndex = startColumn + spanX - 1;
-      const columnWidths = table.getAttribute("data-column-widths") || "";
-      const widthArray = columnWidths.split(",");
-
-      if (columnIndex < widthArray.length) {
-        return {
-          type: "column",
-          element: table,
-          currentValue: widthArray[columnIndex] || "hug",
-          index: columnIndex,
-          boundary: rect.right,
-          table,
-        };
-      }
-    }
-
-    // The pointer is on this table's outline. A nested table fills its host cell,
-    // so that outline is the host cell's edge, which may be a boundary between
-    // tracks of the table that holds it.
-    const hostCell = hostCellOf(table);
-    if (hostCell && ((nearBottom && bottomIsOutline) || (nearRight && rightIsOutline))) {
-      return this.getResizeInfo(hostCell, event);
-    }
-
-    return null;
+    const spanX = Math.max(1, parseInt(cell.getAttribute("data-span-x") || "1", 10) || 1);
+    const columnIndex = startColumn + spanX - 1;
+    const widthArray = (table.getAttribute("data-column-widths") || "").split(",");
+    if (columnIndex >= widthArray.length) return null;
+    return {
+      type: "column",
+      element: table,
+      currentValue: widthArray[columnIndex] || "hug",
+      index: columnIndex,
+      boundary: rect.right,
+      table,
+    };
   }
 
   private findParentTable(row: HTMLElement, _verbose: boolean): HTMLElement | null {

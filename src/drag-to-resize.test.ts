@@ -287,9 +287,12 @@ describe("drag to resize", () => {
     detachTable(table);
   });
 
-  it("hands a nested table's outline to the table that holds it", () => {
-    // The outer table is two columns of 100 and one row; its first cell holds a
-    // nested table of two columns of 50, filling the cell.
+  // An outer table of two 100px columns and one row, at 100..300 x 100..150,
+  // whose first cell (100..200) holds a nested table of two columns. The nested
+  // table fills the host cell's padding box, so it sits `hostBorder` inside the
+  // host's own edge. Returns the content of the nested table's last cell, whose
+  // right edge is the nested table's right edge.
+  function layOutNestedInHost(hostBorder: number) {
     document.body.innerHTML = `
       <div class="bloom-table" id="outer" data-column-widths="100px,100px" data-row-heights="hug">
         <div class="bloom-cell" id="host" data-content-type="table">
@@ -303,13 +306,33 @@ describe("drag to resize", () => {
     const outer = document.getElementById("outer")!;
     const inner = document.getElementById("inner")!;
     attachTable(outer);
+    const b = hostBorder;
     stubRect(outer, 100, 100, 300, 150);
-    stubRect(inner, 100, 100, 200, 150);
     stubRect(document.getElementById("host")!, 100, 100, 200, 150);
+    stubRect(inner, 100 + b, 100 + b, 200 - b, 150 - b);
     const innerLast = document.getElementById("innerLast")!;
     const innerLastChild = innerLast.firstElementChild as HTMLElement;
-    stubRect(innerLast, 150, 100, 200, 150);
-    stubRect(innerLastChild, 150, 100, 200, 150);
+    stubRect(innerLast, 150, 100 + b, 200 - b, 150 - b);
+    stubRect(innerLastChild, 150, 100 + b, 200 - b, 150 - b);
+    return { outer, inner, innerLastChild };
+  }
+
+  it("hands the whole of a nested table's edge band to the outer table, inside a thick host border", () => {
+    const { outer, innerLastChild } = layOutNestedInHost(4);
+
+    // x=192 is in the nested table's band (191..196) but not the host's (195..200).
+    mouseDownAt(innerLastChild, 192, 120);
+    moveDocument(212, 120);
+    mouseUp();
+
+    expect(parseFloat(columnWidths(outer)[0])).toBeCloseTo(120, 1);
+    expect(columnWidths(outer)[1]).toBe("100px");
+
+    detachTable(outer);
+  });
+
+  it("hands a nested table's outline to the table that holds it", () => {
+    const { outer, inner, innerLastChild } = layOutNestedInHost(0);
 
     // The nested table's right edge is the host cell's right edge, the boundary
     // between the outer table's two columns, so the drag resizes outer column 0.
