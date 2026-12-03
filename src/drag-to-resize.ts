@@ -8,7 +8,7 @@ import {
   trackFloorPx,
 } from "./table-renderer";
 import { getSpan } from "./table-model";
-import { fixedSizeToken, measureTrack, screenScale, trackSizes } from "./track-measure";
+import { fixedSizeToken, isFixedSize, measureTrack, screenScale, trackSizes } from "./track-measure";
 import { hostCellOf } from "./current-table";
 import {
   showResizeBoundaryHighlight,
@@ -23,7 +23,15 @@ interface DragState {
   targetIndex: number;
   startX: number;
   startY: number;
-  originalValue: string;
+  // The axis's size attribute when the drag began (null when absent), which undo
+  // and a press that never became a drag put back.
+  originalSizes: string | null;
+  // The axis's sizes as read when the drag began, joined; a drag that leaves the
+  // axis like this changed nothing.
+  unchangedSizes: string;
+  // The axis's sizes the drag works from: as stored, or, where the fixed tracks
+  // are drawn smaller than stored, with each at its drawn size (see sizesAsDrawn).
+  sizes: string[];
   hasStartedOperation: boolean;
   // The track's drawn size, in px, when the drag began; the drag adds to this.
   baseSize: number;
@@ -44,7 +52,9 @@ const IDLE_DRAG_STATE: DragState = {
   targetIndex: -1,
   startX: 0,
   startY: 0,
-  originalValue: "",
+  originalSizes: null,
+  unchangedSizes: "",
+  sizes: [],
   hasStartedOperation: false,
   baseSize: 0,
   minimum: 0,
@@ -90,8 +100,8 @@ function growthLimit(
   scale: number,
   end: number,
   size: number,
+  sizes: string[],
 ): number {
-  const sizes = trackSizes(table, type);
   const rect = table.getBoundingClientRect();
   const style = getComputedStyle(table);
   // The gap as laid out, which includes one set only through --gap.
@@ -108,6 +118,33 @@ function growthLimit(
   return space;
 }
 
+/** The attribute that stores an axis's track sizes. */
+function sizesAttribute(type: "row" | "column"): string {
+  return type === "column" ? "data-column-widths" : "data-row-heights";
+}
+
+/**
+ * The sizes a drag on this axis works from. Where the fixed tracks add up to
+ * more than the table, they are all drawn smaller than stored, in proportion;
+ * a drag that changed one of them would make the others share the table out
+ * afresh, so other lines would move while the grabbed one stayed put. So each
+ * fixed track is given its drawn size, and what is stored then matches what is
+ * seen. Rows keep three decimals of a millimetre, so they still add up to the
+ * table. Otherwise the stored sizes are used as they are.
+ */
+function sizesAsDrawn(table: HTMLElement, type: "row" | "column", scale: number): string[] {
+  const sizes = trackSizes(table, type);
+  const drawn = sizes.map((size, i) =>
+    isFixedSize(size) ? measureTrack(table, type, i, scale) : null,
+  );
+  const shrunk = sizes.some((size, i) => {
+    const px = fixedSizeInPixels(size);
+    return px !== null && drawn[i]! < px - 0.5;
+  });
+  if (!shrunk) return sizes;
+  return sizes.map((size, i) => (drawn[i] === null ? size : fixedSizeToken(type, drawn[i]!, 3)));
+}
+
 /**
  * Whether a drag that takes this track to its limit makes it "fill": when it is
  * the last track and every other track is fixed. It then reaches the table's
@@ -119,7 +156,7 @@ function snapsToFill(table: HTMLElement, type: "row" | "column", index: number):
   const sizes = trackSizes(table, type);
   return (
     index === sizes.length - 1 &&
-    sizes.every((size, i) => i === index || fixedSizeInPixels(size) !== null)
+    sizes.every((size, i) => i === index || isFixedSize(size))
   );
 }
 
@@ -324,6 +361,7 @@ export class DragToResize {
       // its stored size while the fixed tracks are shrunk to fit the table.
       const scale = screenScale(resizeInfo.table);
       const baseSize = measureTrack(resizeInfo.table, resizeInfo.type, resizeInfo.index, scale);
+      const sizes = sizesAsDrawn(resizeInfo.table, resizeInfo.type, scale);
       const limit = growthLimit(
         resizeInfo.table,
         resizeInfo.type,
@@ -331,6 +369,7 @@ export class DragToResize {
         scale,
         resizeInfo.boundary,
         baseSize,
+        sizes,
       );
       // Where the tracks after the line already overflow, the limit is behind the
       // track's edge and reaching it means nothing.
@@ -342,7 +381,9 @@ export class DragToResize {
         targetIndex: resizeInfo.index,
         startX: event.clientX,
         startY: event.clientY,
-        originalValue: resizeInfo.currentValue,
+        originalSizes: resizeInfo.table.getAttribute(sizesAttribute(resizeInfo.type)),
+        unchangedSizes: trackSizes(resizeInfo.table, resizeInfo.type).join(","),
+        sizes,
         hasStartedOperation: false,
         baseSize,
         // A drag never moves a track the opposite way from the pointer: one
@@ -445,6 +486,14 @@ export class DragToResize {
     if (this.dragState.isDragging && this.dragState.hasStartedOperation) {
       // Commit the operation through table-history
       this.commitResizeOperation();
+    } else if (this.dragState.isDragging && this.dragState.targetElement) {
+      // A press that moved too little to be a drag writes nothing, though the
+      // preview may already have written sizes.
+      this.restoreSizes(
+        this.dragState.targetElement,
+        this.dragState.dragType!,
+        this.dragState.originalSizes,
+      );
     }
     this.cancelDrag();
   };
@@ -471,31 +520,24 @@ export class DragToResize {
     if (!table || !operationType) return;
 
     // Capture these values from the current drag state for the undo closure
-    const capturedOriginalValue = this.dragState.originalValue;
+    const capturedOriginalSizes = this.dragState.originalSizes;
     const capturedTargetIndex = this.dragState.targetIndex;
 
     // A drag that ends where it began, or that only pulled against the limit,
-    // changed nothing and leaves nothing to undo.
-    const finalValue = trackSizes(table, operationType)[capturedTargetIndex];
-    if (finalValue === capturedOriginalValue) return;
+    // changed nothing and leaves nothing to undo. (A drag that came back to where
+    // it began on an over-full axis has still stored the sizes as drawn.)
+    const finalSizes = trackSizes(table, operationType);
+    if (finalSizes.join(",") === this.dragState.unchangedSizes) return;
 
-    const sizesAttribute = operationType === "column" ? "data-column-widths" : "data-row-heights";
     const description = {
       label: operationType === "column" ? "Resize Column" : "Resize Row",
-      detail: `${operationType} ${capturedTargetIndex + 1} to ${finalValue}`,
+      detail: `${operationType} ${capturedTargetIndex + 1} to ${finalSizes[capturedTargetIndex]}`,
     };
-    // The preview has already written the new size; the entry records it.
+    // The preview has already written the new sizes; the entry records them.
     const performOperation = () => {};
-    const undoOperation = (tableElement: HTMLElement) => {
-      const sizes = (tableElement.getAttribute(sizesAttribute) || "").split(",");
-      if (capturedTargetIndex >= 0 && capturedTargetIndex < sizes.length) {
-        sizes[capturedTargetIndex] = capturedOriginalValue;
-        tableElement.setAttribute(sizesAttribute, sizes.join(","));
-      }
-      // Re-render so the grid template reflects the reverted size (the data
-      // attribute alone does not update the visual layout).
-      render(tableElement);
-    };
+    // Every size on the axis, since the drag may have stored the others as drawn.
+    const undoOperation = (tableElement: HTMLElement) =>
+      this.restoreSizes(tableElement, operationType, capturedOriginalSizes);
 
     tableHistoryManager.addHistoryEntry(table, description, performOperation, undoOperation);
   }
@@ -512,7 +554,7 @@ export class DragToResize {
     const size = Math.min(state.limit, Math.max(state.minimum, state.baseSize + delta));
     // Unchanged first: a track that began at its limit has not been dragged
     // there, and keeps its value when the drag comes back to where it started.
-    if (Math.abs(size - state.baseSize) < 0.5) return state.originalValue;
+    if (Math.abs(size - state.baseSize) < 0.5) return state.sizes[state.targetIndex];
     if (state.fillsAtLimit && size >= state.limit - 0.5) return "fill";
     // Columns are stored in px, rows in mm.
     return fixedSizeToken(state.dragType!, size);
@@ -521,15 +563,21 @@ export class DragToResize {
   /** Write the dragged track's size for a drag of `delta` px, and redraw the table. */
   private updateTrackPreview(table: HTMLElement, delta: number): void {
     const type = this.dragState.dragType!;
-    const sizes = trackSizes(table, type);
-    // A row the table stores no height for gets an entry, hugging, like its neighbours.
-    const info = getTableInfo(table);
-    const count = type === "column" ? info.columnCount : info.rowCount;
-    while (sizes.length < count) sizes.push("hug");
+    const sizes = [...this.dragState.sizes];
     const index = this.dragState.targetIndex;
     if (index < 0 || index >= sizes.length) return;
     sizes[index] = this.draggedSizeToken(delta);
-    table.setAttribute(type === "column" ? "data-column-widths" : "data-row-heights", sizes.join(","));
+    table.setAttribute(sizesAttribute(type), sizes.join(","));
+    render(table);
+  }
+
+  /**
+   * Put an axis's size attribute back as it was (null: absent), and redraw the
+   * table, since the attribute alone does not update the layout.
+   */
+  private restoreSizes(table: HTMLElement, type: "row" | "column", sizes: string | null): void {
+    if (sizes === null) table.removeAttribute(sizesAttribute(type));
+    else table.setAttribute(sizesAttribute(type), sizes);
     render(table);
   }
 

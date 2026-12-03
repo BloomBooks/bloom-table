@@ -55,9 +55,12 @@ export function measureTrack(
   return fixedSizeInPixels(sizes[index]) ?? (type === "column" ? 100 : 30);
 }
 
-/** The stored form of a fixed size: columns in px, rows in mm to one decimal place. */
-export function fixedSizeToken(type: TrackType, px: number): string {
-  return type === "column" ? `${px}px` : `${(px / PX_PER_MM).toFixed(1)}mm`;
+/**
+ * The stored form of a fixed size: columns in px, rows in mm, to `mmDecimals`
+ * decimal places (one, unless the sizes have to add up exactly).
+ */
+export function fixedSizeToken(type: TrackType, px: number, mmDecimals = 1): string {
+  return type === "column" ? `${px}px` : `${(px / PX_PER_MM).toFixed(mmDecimals)}mm`;
 }
 
 /** Whether a stored track size is a fixed one (px or mm), as opposed to "fill" or "hug". */

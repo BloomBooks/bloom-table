@@ -365,6 +365,68 @@ describe("drag to resize", () => {
     detachTable(table);
   });
 
+  // 150px + 150px in a table 200px wide: both are drawn 100px wide, the second
+  // from 200 to the outline at 300.
+  function makeOverFullTable(): { table: HTMLElement; cells: HTMLElement[]; lastColumn: HTMLElement } {
+    const table = makeTable("150px,150px", "hug,hug");
+    const cells = layOutGrid(table);
+    return { table, cells, lastColumn: cells[1].firstElementChild as HTMLElement };
+  }
+
+  // Drag the over-full table's outline in by 20px.
+  function dragOverFullOutlineIn(lastColumn: HTMLElement): void {
+    mouseDownAt(lastColumn, 298, 120);
+    moveDocument(278, 120);
+    mouseUp();
+  }
+
+  it("stores an over-full table's fixed columns as drawn when one of them is dragged", () => {
+    // Dragging the outline in by 20px makes the second column 80px; the first
+    // keeps the 100px it is drawn at, rather than taking a bigger share of the table.
+    const { table, lastColumn } = makeOverFullTable();
+
+    dragOverFullOutlineIn(lastColumn);
+    expect(columnWidths(table)).toEqual(["100px", "80px"]);
+
+    // One undo puts back both columns' stored widths.
+    expect(tableHistoryManager.undo(table)).toBe(true);
+    expect(columnWidths(table)).toEqual(["150px", "150px"]);
+
+    detachTable(table);
+  });
+
+  it("writes nothing when a press on an over-full table's line moves too little to be a drag", () => {
+    const { table, lastColumn } = makeOverFullTable();
+
+    mouseDownAt(lastColumn, 298, 120);
+    moveDocument(296, 120);
+    mouseUp();
+
+    expect(table.getAttribute("data-column-widths")).toBe("150px,150px");
+    expect(tableHistoryManager.canUndo(table)).toBe(false);
+
+    detachTable(table);
+  });
+
+  it("lets a column of an over-full table be dragged back to the edge, where it fills", () => {
+    const { table, cells, lastColumn } = makeOverFullTable();
+    dragOverFullOutlineIn(lastColumn);
+    expect(columnWidths(table)).toEqual(["100px", "80px"]);
+
+    // Now drawn 80px wide (200..280), short of the table's edge at 300.
+    for (const cell of [cells[1], cells[3]]) {
+      const { top, bottom } = cell.getBoundingClientRect();
+      stubRect(cell, 200, top, 280, bottom);
+      stubRect(cell.firstElementChild as HTMLElement, 200, top, 280, bottom);
+    }
+    mouseDownAt(lastColumn, 278, 120);
+    moveDocument(320, 120);
+    mouseUp();
+    expect(columnWidths(table)).toEqual(["100px", "fill"]);
+
+    detachTable(table);
+  });
+
   it("makes the last column fill when it is dragged to the table's edge and the others are fixed", () => {
     // 100px + 60px in a table 240px wide leaves 80px empty. Dragging the last
     // column to the edge makes it "fill", so it stays at the edge when the
