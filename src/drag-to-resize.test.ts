@@ -408,6 +408,19 @@ describe("drag to resize", () => {
     detachTable(table);
   });
 
+  it("writes nothing when an over-full table's outline is pulled outward, which cannot move it", () => {
+    const { table, lastColumn } = makeOverFullTable();
+
+    mouseDownAt(lastColumn, 298, 120);
+    moveDocument(330, 120);
+    mouseUp();
+
+    expect(table.getAttribute("data-column-widths")).toBe("150px,150px");
+    expect(tableHistoryManager.canUndo(table)).toBe(false);
+
+    detachTable(table);
+  });
+
   it("lets a column of an over-full table be dragged back to the edge, where it fills", () => {
     const { table, cells, lastColumn } = makeOverFullTable();
     dragOverFullOutlineIn(lastColumn);

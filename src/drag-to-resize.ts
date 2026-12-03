@@ -524,8 +524,7 @@ export class DragToResize {
     const capturedTargetIndex = this.dragState.targetIndex;
 
     // A drag that ends where it began, or that only pulled against the limit,
-    // changed nothing and leaves nothing to undo. (A drag that came back to where
-    // it began on an over-full axis has still stored the sizes as drawn.)
+    // changed nothing and leaves nothing to undo.
     const finalSizes = trackSizes(table, operationType);
     if (finalSizes.join(",") === this.dragState.unchangedSizes) return;
 
@@ -547,26 +546,35 @@ export class DragToResize {
    * size at the start plus the delta, no smaller than a usable minimum and no
    * bigger than the limit, so pulling past the point where the table is full
    * changes nothing. Reaching the limit makes a track that fillsAtLimit "fill".
-   * A drag that ends where it began keeps the stored value as it was.
+   * Null when the track keeps the size it began with.
    */
-  private draggedSizeToken(delta: number): string {
+  private draggedSizeToken(delta: number): string | null {
     const state = this.dragState;
     const size = Math.min(state.limit, Math.max(state.minimum, state.baseSize + delta));
     // Unchanged first: a track that began at its limit has not been dragged
     // there, and keeps its value when the drag comes back to where it started.
-    if (Math.abs(size - state.baseSize) < 0.5) return state.sizes[state.targetIndex];
+    if (Math.abs(size - state.baseSize) < 0.5) return null;
     if (state.fillsAtLimit && size >= state.limit - 0.5) return "fill";
     // Columns are stored in px, rows in mm.
     return fixedSizeToken(state.dragType!, size);
   }
 
-  /** Write the dragged track's size for a drag of `delta` px, and redraw the table. */
+  /**
+   * Write the dragged track's size for a drag of `delta` px, and redraw the
+   * table. While the track keeps the size it began with, the axis keeps its
+   * stored sizes, even where the drag would store the others as drawn.
+   */
   private updateTrackPreview(table: HTMLElement, delta: number): void {
     const type = this.dragState.dragType!;
     const sizes = [...this.dragState.sizes];
     const index = this.dragState.targetIndex;
     if (index < 0 || index >= sizes.length) return;
-    sizes[index] = this.draggedSizeToken(delta);
+    const token = this.draggedSizeToken(delta);
+    if (token === null) {
+      this.restoreSizes(table, type, this.dragState.originalSizes);
+      return;
+    }
+    sizes[index] = token;
     table.setAttribute(sizesAttribute(type), sizes.join(","));
     render(table);
   }
