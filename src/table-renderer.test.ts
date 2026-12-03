@@ -27,7 +27,7 @@ describe("table-renderer", () => {
     expect(model.templateColumns).toBe(
       "minmax(min(60px,calc(100% / 2)),1fr) minmax(min(60px,calc(100% / 2)),1fr)",
     );
-    expect(model.templateRows).toBe("minmax(20px,1fr)");
+    expect(model.templateRows).toBe("minmax(min(20px,calc(100% / 1)),1fr)");
   });
 
   it("gives a nested table zero track minimums so it can never outgrow its host cell", () => {
@@ -72,23 +72,74 @@ describe("table-renderer", () => {
     addCell(table);
     const model = buildRenderModel(table);
     expect(model.templateColumns).toBe(
-      "min(200px,calc(100% * 200 / 300)) min(100px,calc(100% * 100 / 300))",
+      "minmax(min(200px,calc(100% * 200 / 300)),200px) minmax(min(100px,calc(100% * 100 / 300)),100px)",
     );
   });
 
-  it("leaves a nested table's columns exactly as authored", () => {
-    // The host cell owns the space and clips, so a nested table takes a zero
-    // floor and no scaling; see buildRenderModel.
+  it("gives fill and hug columns only the space the fixed columns leave", () => {
+    // 100px and 30mm (113.386px) are fixed. The two flexible columns share what
+    // is left of the table, up to 60px each, and nothing once the fixed columns
+    // take it all.
+    const table = makeTable();
+    table.setAttribute("data-column-widths", "fill,100px,hug,30mm");
+    table.setAttribute("data-row-heights", "hug");
+    for (let i = 0; i < 4; i++) addCell(table);
+    const floor = "min(60px,max(0px,calc((100% - 213.386px) / 2)))";
+    expect(buildRenderModel(table).templateColumns).toBe(
+      `minmax(${floor},1fr) minmax(min(100px,calc(100% * 100 / 213.386)),100px) ` +
+        `minmax(${floor},max-content) minmax(min(30mm,calc(100% * 113.386 / 213.386)),30mm)`,
+    );
+  });
+
+  it("shares the table's height among fixed rows the way it shares its width among fixed columns", () => {
+    // A drag stores a row height in mm. Two rows of 20mm and 10mm keep those
+    // heights while they fit, and share a shorter table two-to-one; the fill row
+    // gets what they leave, up to its 20px floor.
+    const table = makeTable();
+    table.setAttribute("data-column-widths", "fill");
+    table.setAttribute("data-row-heights", "20mm,10mm,fill");
+    for (let i = 0; i < 3; i++) addCell(table);
+    expect(buildRenderModel(table).templateRows).toBe(
+      "minmax(min(20mm,calc(100% * 75.591 / 113.386)),20mm) minmax(min(10mm,calc(100% * 37.795 / 113.386)),10mm) " +
+        "minmax(min(20px,max(0px,calc((100% - 113.386px) / 1))),1fr)",
+    );
+  });
+
+  it("shares out only what the gaps between the tracks leave of the table", () => {
+    // Two 300px rows with a 10px gap between them in a table 400px tall would be
+    // 200 + 10 + 200 if the rows shared the whole table; they share 390px.
+    const table = makeTable();
+    table.setAttribute("data-column-widths", "fill,fill");
+    table.setAttribute("data-row-heights", "300px,300px");
+    table.setAttribute("data-gap-x", "4px");
+    table.setAttribute("data-gap-y", "10px");
+    for (let i = 0; i < 4; i++) addCell(table);
+    const model = buildRenderModel(table);
+    expect(model.templateRows).toBe(
+      "minmax(min(300px,calc((100% - 1 * 10px) * 300 / 600)),300px) minmax(min(300px,calc((100% - 1 * 10px) * 300 / 600)),300px)",
+    );
+    expect(model.templateColumns).toBe(
+      "minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr) minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr)",
+    );
+  });
+
+  it("shares a nested table's cell out by the same rule, with no floors", () => {
+    // The host cell owns the space and clips, so a nested table's fixed columns
+    // shrink in proportion when they no longer fit the cell, rather than being
+    // cut off; its "fill" columns take what is left, down to nothing.
     const host = document.createElement("div");
     host.className = "bloom-cell";
     const table = makeTable();
     host.appendChild(table);
-    table.setAttribute("data-column-widths", "200px,fill");
+    table.setAttribute("data-column-widths", "200px,100px,fill");
     table.setAttribute("data-row-heights", "hug");
-    addCell(table);
-    addCell(table);
+    for (let i = 0; i < 3; i++) addCell(table);
     const model = buildRenderModel(table);
-    expect(model.templateColumns).toBe("200px minmax(0,1fr)");
+    expect(model.templateColumns).toBe(
+      "minmax(min(200px,calc(100% * 200 / 300)),200px) " +
+        "minmax(min(100px,calc(100% * 100 / 300)),100px) minmax(0,1fr)",
+    );
+    expect(model.templateRows).toBe("minmax(0,max-content)");
   });
 
   it("applies data-gap-x / data-gap-y as visual grid gaps", () => {
@@ -555,10 +606,13 @@ describe("table-renderer", () => {
     g.setAttribute("data-row-heights", "20px,hug");
     const m = buildRenderModel(g);
     expect(m.templateColumns).toBe(
-      "minmax(min(60px,calc(100% / 3)),max-content) min(100px,calc(100% * 100 / 100)) " +
-        "minmax(min(60px,calc(100% / 3)),1fr)",
+      "minmax(min(60px,max(0px,calc((100% - 100px) / 2))),max-content) " +
+        "minmax(min(100px,calc(100% * 100 / 100)),100px) " +
+        "minmax(min(60px,max(0px,calc((100% - 100px) / 2))),1fr)",
     );
-    expect(m.templateRows).toBe("20px minmax(20px,max-content)");
+    expect(m.templateRows).toBe(
+      "minmax(min(20px,calc(100% * 20 / 20)),20px) minmax(min(20px,max(0px,calc((100% - 20px) / 1))),max-content)",
+    );
   });
 
   it("applies span css variables per cell", () => {
@@ -571,9 +625,11 @@ describe("table-renderer", () => {
     render(g);
 
     expect(g.style.gridTemplateColumns).toBe(
-      "min(100px,calc(100% * 100 / 200)) min(100px,calc(100% * 100 / 200))",
+      "minmax(min(100px,calc(100% * 100 / 200)),100px) minmax(min(100px,calc(100% * 100 / 200)),100px)",
     );
-    expect(g.style.gridTemplateRows).toBe("30px 30px");
+    expect(g.style.gridTemplateRows).toBe(
+      "minmax(min(30px,calc(100% * 30 / 60)),30px) minmax(min(30px,calc(100% * 30 / 60)),30px)",
+    );
     expect(a.style.getPropertyValue("--span-x")).toBe("2");
     expect(a.style.getPropertyValue("--span-y")).toBe("1");
     expect(b.style.getPropertyValue("--span-x")).toBe("1");

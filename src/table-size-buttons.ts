@@ -21,6 +21,7 @@ import { buildGrid, type SpanCover } from "./grid";
 import { ProximityDiv } from "./ProximityDiv";
 import { kBloomBlue } from "./constants";
 import { render } from "./table-renderer";
+import { fixedSizeFor, isFixedSize } from "./track-measure";
 import {
   contentTypeOptions,
   dispatchCellContentChanged,
@@ -769,9 +770,8 @@ function buildSizeControl(ctx: MenuCtx, dim: "column" | "row"): HTMLElement {
     refresh();
   });
   const fixed = makeTextToggle(uiString("Size.FixedButton"), uiString("Size.Fixed"), false, () => {
-    // Keep an existing fixed value if present; otherwise default to 10mm.
-    const cur = read();
-    write(cur && /(px|mm)$/i.test(cur) ? cur : "10mm");
+    if (!table) return;
+    write(fixedSizeFor(table, dim, index));
     refresh();
   });
 
@@ -793,7 +793,7 @@ function buildSizeControl(ctx: MenuCtx, dim: "column" | "row"): HTMLElement {
   const refresh = () => {
     const current = read();
     const mode: "grow" | "hug" | "fixed" =
-      current === "fill" ? "grow" : /(px|mm)$/i.test(current) ? "fixed" : "hug";
+      current === "fill" ? "grow" : isFixedSize(current) ? "fixed" : "hug";
     fixed.textContent = mode === "fixed" ? roundedLabel(current) : uiString("Size.FixedButton");
     setToggleActive(grow, mode === "grow");
     setToggleActive(hug, mode === "hug");

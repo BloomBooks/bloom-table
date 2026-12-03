@@ -303,6 +303,32 @@ describe("pill menus", () => {
     expect((table.getAttribute("data-column-widths") || "").split(",").length).toBe(1);
   });
 
+  it("Fixed keeps a column and a row at the size they are drawn", () => {
+    // Every cell is drawn 50px by 50px. Making a "hug" column or row fixed must
+    // not change what is seen: the column stores 50px, and the row the same in
+    // mm, rounded up (13.229mm) so the row is never shorter than its content.
+    const { table, cells } = makeTable();
+    focusCell(cells[3]); // row 1, column 1
+
+    click(pill("column"));
+    click(menuItem("Fixed size")!);
+    expect(table.getAttribute("data-column-widths")).toBe("hug,50px");
+
+    click(pill("row"));
+    click(menuItem("Fixed size")!);
+    expect(table.getAttribute("data-row-heights")).toBe("hug,13.23mm");
+  });
+
+  it("Fixed leaves a column that is already fixed at its size", () => {
+    const { table, cells } = makeTable();
+    table.setAttribute("data-column-widths", "hug,30mm");
+    focusCell(cells[1]); // column 1
+
+    click(pill("column"));
+    click(menuItem("Fixed size")!);
+    expect(table.getAttribute("data-column-widths")).toBe("hug,30mm");
+  });
+
   it("Add Row Below inserts relative to the selected cell, not at the table edge", () => {
     const { table, cells } = makeTable();
     focusCell(cells[0]); // row 0

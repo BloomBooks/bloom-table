@@ -9,8 +9,8 @@ import columnHugIcon from "./icons/column-hug.svg";
 import RadioGroup, { RadioOption } from "./RadioGroup";
 import { subTitleStyle } from "./sectionStyles";
 import Section from "./Section";
-// import Slider from "./Slider"; // disabled: columns are sized by dragging dividers
 import { clearPulse, pulseColumn } from "../pulse-highlight";
+import { fixedSizeFor, isFixedSize } from "../track-measure";
 import { useClearPulseOnUnmount } from "./useClearPulseOnUnmount";
 
 type Props = {
@@ -49,7 +49,7 @@ export const ColumnSection: React.FC<Props> = ({
       const w = typeof raw === "string" ? raw.trim() : raw;
       if (w === "hug") selectedSize = "hug";
       else if (w === "fill") selectedSize = "grow";
-      else if (/(px|mm)$/i.test(w)) {
+      else if (isFixedSize(w)) {
         selectedSize = "fixed";
         // If value is in mm, put the number and the unit on separate lines
         const mmMatch = w.match(/^(\d+(?:\.\d+)?)mm$/i);
@@ -71,10 +71,7 @@ export const ColumnSection: React.FC<Props> = ({
     if (id === "grow") controller.setColumnWidth(columnIndex, "fill");
     else if (id === "hug") controller.setColumnWidth(columnIndex, "hug");
     else if (id === "fixed") {
-      // Keep existing fixed value if present; otherwise set a default 10mm
-      const current = (controller.getColumnWidth(columnIndex) || "").trim();
-      const next = current && /(px|mm)$/i.test(current) ? current : "10mm";
-      controller.setColumnWidth(columnIndex, next);
+      controller.setColumnWidth(columnIndex, fixedSizeFor(table, "column", columnIndex));
     }
   };
 
@@ -120,30 +117,6 @@ export const ColumnSection: React.FC<Props> = ({
         value={selectedSize}
         onChange={onChangeSize}
       />
-      {/* Fixed-width slider disabled: users now size columns by dragging the
-          divider between columns directly. Kept here (commented out) in case we
-          want to restore a numeric control later.
-      <div className="px-4 pt-1 flex items-center gap-2">
-        <span className="text-sm opacity-80" style={{ minWidth: 36 }}>
-          Fixed
-        </span>
-        <Slider
-          className="flex-1"
-          aria-label="Column width"
-          min={40}
-          max={400}
-          unit="px"
-          value={firstPx(fixedValue) || 80}
-          onChange={(v) => {
-            if (!table || !currentCell) return;
-            const { column } = api.getRowAndColumn(table, currentCell);
-            // Dragging the slider sets a fixed (px) width, switching the column
-            // out of hug/grow.
-            new api.BloomTable(table).setColumnWidth(column, `${v}px`);
-          }}
-        />
-      </div>
-      */}
     </Section>
   );
 };
