@@ -1903,8 +1903,8 @@ function makeMenuDragHandle(popup: HTMLDivElement): HTMLDivElement {
   // Six dots, the usual sign of something that can be dragged, in the colour
   // and with the hover backgrounds of Bloom's grip for dragging a table in the
   // text of a text box (Notion's block handle). Laid three across and two down
-  // to fit the strip. A host sets the colour with --bloom-table-grip-color, so
-  // its own grips can share it; the mid grey fallback stays visible on the white menu.
+  // to fit the strip. The colour is the host's --drag-handle-color, the one
+  // colour of all its drag grips; the mid grey fallback stays visible on the white menu.
   const grip = document.createElement("div");
   Object.assign(grip.style, {
     display: "flex",
@@ -1913,7 +1913,7 @@ function makeMenuDragHandle(popup: HTMLDivElement): HTMLDivElement {
     width: "24px",
     height: "16px",
     borderRadius: "4px",
-    color: "var(--bloom-table-grip-color, rgba(55, 53, 47, 0.45))",
+    color: "var(--drag-handle-color, rgba(55, 53, 47, 0.45))",
     transition: "background-color 20ms ease-in",
   } as CSSStyleDeclaration);
   grip.innerHTML = `<svg viewBox="0 0 16 10" width="16" height="10" style="display:block;fill:currentColor">${[3, 8, 13]
