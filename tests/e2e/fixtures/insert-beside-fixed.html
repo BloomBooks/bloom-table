@@ -43,3 +43,29 @@
     </div>
   </div>
 </div>
+
+<!-- A short table whose fixed rows, one of them a copy of the 44px row beside
+     it, add up to more than its 100px. The 20px row at the bottom is as small
+     as a row can be: sharing out the table in proportion alone would leave it
+     less than its cells' padding and border, and they would stick out. -->
+<div id="short-host" style="width: 200px; height: 100px">
+  <div
+    id="short-table"
+    class="bloom-table"
+    data-column-widths="fill"
+    data-row-heights="44px,44px,fill,20px"
+  >
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">g</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">h</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">i</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">j</div>
+    </div>
+  </div>
+</div>
