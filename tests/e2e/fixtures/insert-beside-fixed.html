@@ -1,0 +1,26 @@
+<!-- e2e fixture: a 400px by 200px table whose first column and first row are
+     fixed, as a drag leaves them, with a fill column and a fill row after them.
+     Inserting a copy of the fixed line makes the fixed lines add up to more
+     than the table. Loaded into the UI harness via
+     /demo/ui-harness.html?fixture=insert-beside-fixed -->
+<div id="host" style="width: 400px; height: 200px">
+  <div
+    id="table"
+    class="bloom-table"
+    data-column-widths="250px,fill"
+    data-row-heights="150px,fill"
+  >
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">a</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">b</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">c</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">d</div>
+    </div>
+  </div>
+</div>

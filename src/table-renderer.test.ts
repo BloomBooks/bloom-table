@@ -76,32 +76,34 @@ describe("table-renderer", () => {
     );
   });
 
-  it("gives fill and hug columns only the space the fixed columns leave", () => {
-    // 100px and 30mm (113.386px) are fixed. The two flexible columns share what
-    // is left of the table, up to 60px each, and nothing once the fixed columns
-    // take it all.
+  it("keeps a floor for fill and hug columns, and gives the fixed columns what the floors leave", () => {
+    // 100px and 30mm (113.386px) are fixed. The two flexible columns keep 60px
+    // each (or half the table, if that is less), and the fixed columns share
+    // out the rest in proportion once they no longer fit in it.
     const table = makeTable();
     table.setAttribute("data-column-widths", "fill,100px,hug,30mm");
     table.setAttribute("data-row-heights", "hug");
     for (let i = 0; i < 4; i++) addCell(table);
-    const floor = "min(60px,max(0px,calc((100% - 213.386px) / 2)))";
+    const floor = "min(60px,calc(100% / 2))";
+    const left = `(100% - 2 * ${floor})`;
     expect(buildRenderModel(table).templateColumns).toBe(
-      `minmax(${floor},1fr) minmax(min(100px,calc(100% * 100 / 213.386)),100px) ` +
-        `minmax(${floor},max-content) minmax(min(30mm,calc(100% * 113.386 / 213.386)),30mm)`,
+      `minmax(${floor},1fr) minmax(min(100px,calc(${left} * 100 / 213.386)),100px) ` +
+        `minmax(${floor},max-content) minmax(min(30mm,calc(${left} * 113.386 / 213.386)),30mm)`,
     );
   });
 
   it("shares the table's height among fixed rows the way it shares its width among fixed columns", () => {
     // A drag stores a row height in mm. Two rows of 20mm and 10mm keep those
-    // heights while they fit, and share a shorter table two-to-one; the fill row
-    // gets what they leave, up to its 20px floor.
+    // heights while they fit, and share a shorter table two-to-one, less the
+    // 20px floor that the fill row keeps.
     const table = makeTable();
     table.setAttribute("data-column-widths", "fill");
     table.setAttribute("data-row-heights", "20mm,10mm,fill");
     for (let i = 0; i < 3; i++) addCell(table);
     expect(buildRenderModel(table).templateRows).toBe(
-      "minmax(min(20mm,calc(100% * 75.591 / 113.386)),20mm) minmax(min(10mm,calc(100% * 37.795 / 113.386)),10mm) " +
-        "minmax(min(20px,max(0px,calc((100% - 113.386px) / 1))),1fr)",
+      "minmax(min(20mm,calc((100% - 1 * min(20px,calc(100% / 1))) * 75.591 / 113.386)),20mm) " +
+        "minmax(min(10mm,calc((100% - 1 * min(20px,calc(100% / 1))) * 37.795 / 113.386)),10mm) " +
+        "minmax(min(20px,calc(100% / 1)),1fr)",
     );
   });
 
@@ -606,12 +608,13 @@ describe("table-renderer", () => {
     g.setAttribute("data-row-heights", "20px,hug");
     const m = buildRenderModel(g);
     expect(m.templateColumns).toBe(
-      "minmax(min(60px,max(0px,calc((100% - 100px) / 2))),max-content) " +
-        "minmax(min(100px,calc(100% * 100 / 100)),100px) " +
-        "minmax(min(60px,max(0px,calc((100% - 100px) / 2))),1fr)",
+      "minmax(min(60px,calc(100% / 2)),max-content) " +
+        "minmax(min(100px,calc((100% - 2 * min(60px,calc(100% / 2))) * 100 / 100)),100px) " +
+        "minmax(min(60px,calc(100% / 2)),1fr)",
     );
     expect(m.templateRows).toBe(
-      "minmax(min(20px,calc(100% * 20 / 20)),20px) minmax(min(20px,max(0px,calc((100% - 20px) / 1))),max-content)",
+      "minmax(min(20px,calc((100% - 1 * min(20px,calc(100% / 1))) * 20 / 20)),20px) " +
+        "minmax(min(20px,calc(100% / 1)),max-content)",
     );
   });
 
