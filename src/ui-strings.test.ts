@@ -155,9 +155,9 @@ describe("the host's translations", () => {
 
     openPillMenu("row");
     audit("Row menu, Size hug");
-    click(byLabel(wrapped("Size.Fixed")));
+    click(byLabel(wrapped("Size.DragToSize")));
     audit("Row menu, Size fixed in mm");
-    click(byLabel(wrapped("Size.Grow")));
+    click(byLabel(wrapped("Size.Expand")));
     audit("Row menu, Size grow");
     visitEveryBorderTab("Row menu");
 

@@ -122,8 +122,10 @@ import alignBottomIcon from "./components/icons/align-bottom.svg";
 import cellContentTableIcon from "./components/icons/cell-content-table.svg";
 import menuRowIcon from "./components/icons/menu-row.svg";
 import menuColumnIcon from "./components/icons/menu-column.svg";
+import columnDragIcon from "./components/icons/column-drag.svg";
 import columnGrowIcon from "./components/icons/column-grow.svg";
 import columnHugIcon from "./components/icons/column-hug.svg";
+import rowDragIcon from "./components/icons/row-drag.svg";
 import rowGrowIcon from "./components/icons/row-grow.svg";
 import rowHugIcon from "./components/icons/row-hug.svg";
 
@@ -732,13 +734,14 @@ function makeMenuItem(
   return item;
 }
 
-// "Size" control for the selected row or column: a 3-way choice — Grow (fill),
-// Hug (shrink to content), or a fixed measurement — mirroring the sidebar's
+// "Size" control for the selected row or column: a 3-way choice — Expand (fill),
+// Shrink (hug the content), or Drag to size (a fixed measurement) — mirroring the sidebar's
 // Size control. `dim` selects whether it drives column widths or row heights.
 function buildSizeControl(ctx: MenuCtx, dim: "column" | "row"): HTMLElement {
   const table = ctx.table;
   const growIcon = dim === "column" ? columnGrowIcon : rowGrowIcon;
   const hugIcon = dim === "column" ? columnHugIcon : rowHugIcon;
+  const dragIcon = dim === "column" ? columnDragIcon : rowDragIcon;
   const index = dim === "column" ? ctx.col : ctx.row;
 
   const read = (): string => {
@@ -761,19 +764,53 @@ function buildSizeControl(ctx: MenuCtx, dim: "column" | "row"): HTMLElement {
     } catch {}
   };
 
-  const grow = makeIconToggle(growIcon, uiString("Size.Grow"), false, () => {
+  const grow = makeIconToggle(growIcon, uiString("Size.Expand"), false, () => {
     write("fill");
     refresh();
   });
-  const hug = makeIconToggle(hugIcon, uiString("Size.Hug"), false, () => {
+  const hug = makeIconToggle(hugIcon, uiString("Size.Shrink"), false, () => {
     write("hug");
     refresh();
   });
-  const fixed = makeTextToggle(uiString("Size.FixedButton"), uiString("Size.Fixed"), false, () => {
+  const fixed = makeTextToggle("", uiString("Size.DragToSize"), false, () => {
     if (!table) return;
     write(fixedSizeFor(table, dim, index));
     refresh();
   });
+  // Each choice shows its name under its icon (for a fixed size, under the
+  // measurement), and its tooltip says what the choice does. Returns the part
+  // above the name, which holds the icon or the measurement.
+  const addCaption = (btn: HTMLButtonElement, name: string, explanation: string): HTMLSpanElement => {
+    btn.title = explanation;
+    const top = document.createElement("span");
+    Object.assign(top.style, {
+      height: "20px",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+    } as CSSStyleDeclaration);
+    while (btn.firstChild) top.appendChild(btn.firstChild);
+    const caption = document.createElement("span");
+    caption.textContent = name;
+    Object.assign(caption.style, {
+      fontSize: "11px",
+      lineHeight: "13px",
+      color: "#222",
+      whiteSpace: "nowrap",
+    } as CSSStyleDeclaration);
+    btn.append(top, caption);
+    Object.assign(btn.style, {
+      width: "auto",
+      minWidth: "48px",
+      height: "auto",
+      flexDirection: "column",
+      padding: "2px 6px",
+    } as CSSStyleDeclaration);
+    return top;
+  };
+  addCaption(grow, uiString("Size.Expand"), uiString("Size.Expand.Tooltip"));
+  addCaption(hug, uiString("Size.Shrink"), uiString("Size.Shrink.Tooltip"));
+  const fixedValue = addCaption(fixed, uiString("Size.DragToSize"), uiString("Size.DragToSize.Tooltip"));
 
   // Fixed sizes can carry long float tails (e.g. a drag-resize writing
   // 89.99999618530273px); trim them for display only — the stored value keeps
@@ -794,7 +831,9 @@ function buildSizeControl(ctx: MenuCtx, dim: "column" | "row"): HTMLElement {
     const current = read();
     const mode: "grow" | "hug" | "fixed" =
       current === "fill" ? "grow" : isFixedSize(current) ? "fixed" : "hug";
-    fixed.textContent = mode === "fixed" ? roundedLabel(current) : uiString("Size.FixedButton");
+    // The measurement once the row or column has a fixed size; until then, the drag icon.
+    if (mode === "fixed") fixedValue.textContent = roundedLabel(current);
+    else setIconSlot(fixedValue, dragIcon, kBloomBlue);
     setToggleActive(grow, mode === "grow");
     setToggleActive(hug, mode === "hug");
     setToggleActive(fixed, mode === "fixed");
@@ -1845,28 +1884,59 @@ function openMenu(
 function makeMenuDragHandle(popup: HTMLDivElement): HTMLDivElement {
   const handle = document.createElement("div");
   handle.setAttribute("data-btable-menu-handle", "");
+  handle.title = uiString("Menu.DragHandle.Tooltip");
   handle.setAttribute("aria-hidden", "true");
   Object.assign(handle.style, {
     position: "sticky",
     top: "0",
     zIndex: "1",
-    height: "14px",
+    height: "20px",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    cursor: "grab",
+    // Windows' cursor for moving something: arrows pointing four ways.
+    cursor: "move",
     background: "#fff",
     borderRadius: "8px 8px 0 0",
     touchAction: "none",
   } as CSSStyleDeclaration);
+  // Six dots, the usual sign of something that can be dragged, in the colour
+  // and with the hover backgrounds of Bloom's grip for dragging a table in the
+  // text of a text box (Notion's block handle). Laid three across and two down
+  // to fit the strip. A host sets the colour with --bloom-table-grip-color, so
+  // its own grips can share it; the mid grey fallback stays visible on the white menu.
   const grip = document.createElement("div");
   Object.assign(grip.style, {
-    width: "32px",
-    height: "4px",
-    borderRadius: "2px",
-    background: "rgba(0,0,0,0.2)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "24px",
+    height: "16px",
+    borderRadius: "4px",
+    color: "var(--bloom-table-grip-color, rgba(55, 53, 47, 0.45))",
+    transition: "background-color 20ms ease-in",
   } as CSSStyleDeclaration);
+  grip.innerHTML = `<svg viewBox="0 0 16 10" width="16" height="10" style="display:block;fill:currentColor">${[3, 8, 13]
+    .flatMap((x) => [`<circle cx="${x}" cy="2.5" r="1.5"/>`, `<circle cx="${x}" cy="7.5" r="1.5"/>`])
+    .join("")}</svg>`;
   handle.appendChild(grip);
+  let hovered = false;
+  let dragging = false;
+  const showState = () => {
+    grip.style.backgroundColor = dragging
+      ? "rgba(55, 53, 47, 0.16)"
+      : hovered
+        ? "rgba(55, 53, 47, 0.08)"
+        : "";
+  };
+  handle.addEventListener("pointerenter", () => {
+    hovered = true;
+    showState();
+  });
+  handle.addEventListener("pointerleave", () => {
+    hovered = false;
+    showState();
+  });
 
   handle.addEventListener("pointerdown", (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -1877,7 +1947,8 @@ function makeMenuDragHandle(popup: HTMLDivElement): HTMLDivElement {
     const startY = e.clientY;
     const r = popup.getBoundingClientRect();
     handle.setPointerCapture(e.pointerId);
-    handle.style.cursor = "grabbing";
+    dragging = true;
+    showState();
     const onMove = (ev: PointerEvent) => {
       const left = r.left + ev.clientX - startX;
       const top = r.top + ev.clientY - startY;
@@ -1886,7 +1957,8 @@ function makeMenuDragHandle(popup: HTMLDivElement): HTMLDivElement {
       popup.style.top = `${Math.max(4, Math.min(top, window.innerHeight - popup.offsetHeight - 4))}px`;
     };
     const onUp = () => {
-      handle.style.cursor = "grab";
+      dragging = false;
+      showState();
       handle.removeEventListener("pointermove", onMove);
       handle.removeEventListener("pointerup", onUp);
       handle.removeEventListener("pointercancel", onUp);

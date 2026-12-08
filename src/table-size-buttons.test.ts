@@ -311,12 +311,27 @@ describe("pill menus", () => {
     focusCell(cells[3]); // row 1, column 1
 
     click(pill("column"));
-    click(menuItem("Fixed size")!);
+    click(menuItem("Drag to size")!);
     expect(table.getAttribute("data-column-widths")).toBe("hug,50px");
 
     click(pill("row"));
-    click(menuItem("Fixed size")!);
+    click(menuItem("Drag to size")!);
     expect(table.getAttribute("data-row-heights")).toBe("hug,13.23mm");
+  });
+
+  it("Drag to size shows its icon until the row has a fixed size, then the size", () => {
+    const { cells } = makeTable();
+    focusCell(cells[3]); // row 1
+    click(pill("row"));
+    const button = menuItem("Drag to size")!;
+    // Before: the row is "hug", so the button shows the drag icon and no measurement.
+    expect(button.querySelector("svg, span > span")).not.toBe(null);
+    expect(button.textContent).toBe("Drag to size");
+
+    click(button);
+    // After: the icon is gone and the measurement sits above the name.
+    expect(button.querySelector("svg, span > span")).toBe(null);
+    expect(button.textContent).toBe("13.2mmDrag to size");
   });
 
   it("Fixed leaves a column that is already fixed at its size", () => {
@@ -325,7 +340,7 @@ describe("pill menus", () => {
     focusCell(cells[1]); // column 1
 
     click(pill("column"));
-    click(menuItem("Fixed size")!);
+    click(menuItem("Drag to size")!);
     expect(table.getAttribute("data-column-widths")).toBe("hug,30mm");
   });
 

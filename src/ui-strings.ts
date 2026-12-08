@@ -60,19 +60,24 @@ export const tableUiStrings = {
   "CellMenu.MergeDown": "Merge with cell below",
   "CellMenu.Split": "Split",
 
+  // The tooltip on the grip at the top of every table menu.
+  "Menu.DragHandle.Tooltip": "Click and drag to move the menu out of the way",
+
   // Paint format: the command in the Cell, Row and Column menus, and the badge
   // that ends the mode (its visible text and its tooltip).
   "PaintFormat.Command": "Paint format",
   "PaintFormat.End": "End format painting",
   "PaintFormat.EndWithShortcut": "End format painting (Esc)",
 
-  // The Size control in the Row and Column menus. "mm" is the fixed-size
-  // button's text while the row or column is not a fixed size.
+  // The Size control in the Row and Column menus. Each button shows its name
+  // under its icon, and its tooltip says what it does.
   "Size.Label": "Size",
-  "Size.Grow": "Grow",
-  "Size.Hug": "Hug",
-  "Size.Fixed": "Fixed size",
-  "Size.FixedButton": "mm",
+  "Size.Expand": "Expand",
+  "Size.Expand.Tooltip": "Grow if possible",
+  "Size.Shrink": "Shrink",
+  "Size.Shrink.Tooltip": "Fit to contents",
+  "Size.DragToSize": "Drag to size",
+  "Size.DragToSize.Tooltip": "Drag the divider to change the size",
 
   // Measurements shown in readouts. {0} is a number.
   "Units.Pixels": "{0}px",
