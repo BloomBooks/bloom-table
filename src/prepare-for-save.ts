@@ -127,7 +127,26 @@ export function tableMarkupForClipboard(table: HTMLElement): string {
   // The clone goes inside a holder so that the holder's innerHTML is the
   // cleaned table's own HTML.
   const holder = table.ownerDocument.createElement("div");
-  holder.appendChild(table.cloneNode(true));
+  const copy = table.cloneNode(true) as HTMLElement;
+  holder.appendChild(copy);
   removeTableEditingMarkup(holder);
+  clipboardCopyAdjuster?.(copy);
   return holder.innerHTML;
+}
+
+let clipboardCopyAdjuster: ((copy: HTMLElement) => void) | undefined;
+
+/**
+ * Install the host's change to the copy of a table that Copy Table and Cut
+ * Table put on the clipboard. It is called with that copy, after the editing
+ * markup is gone and before it is written out, and may change it as it likes;
+ * the live table is never passed. Pass undefined to remove it.
+ *
+ * Bloom uses it to mark the copy with the book it came from, so that a paste
+ * into another book can bring along the pictures that the table's cells show.
+ */
+export function setClipboardCopyAdjuster(
+  fn: ((copy: HTMLElement) => void) | undefined,
+): void {
+  clipboardCopyAdjuster = fn;
 }

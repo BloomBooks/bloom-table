@@ -1,5 +1,10 @@
-import { describe, it, expect, beforeEach } from "vite-plus/test";
-import { removeTableEditingArtifacts, removeTableEditingMarkup } from "./prepare-for-save";
+import { describe, it, expect, beforeEach, afterEach } from "vite-plus/test";
+import {
+  removeTableEditingArtifacts,
+  removeTableEditingMarkup,
+  setClipboardCopyAdjuster,
+  tableMarkupForClipboard,
+} from "./prepare-for-save";
 import { attachTable, detachTable } from "./attach";
 import { tableHistoryManager } from "./history";
 import {
@@ -140,5 +145,40 @@ describe("removeTableEditingArtifacts", () => {
     expect(Array.from(document.body.children)).toEqual([table]);
 
     detachTable(table);
+  });
+});
+
+describe("tableMarkupForClipboard", () => {
+  afterEach(() => setClipboardCopyAdjuster(undefined));
+
+  it("lets the host change the copy, and never the live table", () => {
+    document.body.innerHTML = `
+      <div class="bloom-table table--selected" data-column-widths="hug" data-row-heights="hug">
+        <div class="bloom-cell"><div contenteditable>a</div></div>
+      </div>`;
+    const live = document.querySelector(".bloom-table") as HTMLElement;
+    const seen: HTMLElement[] = [];
+    setClipboardCopyAdjuster((copy) => {
+      seen.push(copy);
+      copy.setAttribute("data-from", "book A");
+    });
+
+    const markup = tableMarkupForClipboard(live);
+
+    expect(seen.length).toBe(1);
+    expect(seen[0]).not.toBe(live);
+    // The adjuster sees the copy after the editing markup is gone.
+    expect(seen[0].classList.contains("table--selected")).toBe(false);
+    expect(markup).toContain('data-from="book A"');
+    expect(live.hasAttribute("data-from")).toBe(false);
+  });
+
+  it("writes the copy unchanged once the adjuster is removed", () => {
+    document.body.innerHTML = `<div class="bloom-table"><div class="bloom-cell"></div></div>`;
+    const live = document.querySelector(".bloom-table") as HTMLElement;
+    setClipboardCopyAdjuster((copy) => copy.setAttribute("data-from", "book A"));
+    setClipboardCopyAdjuster(undefined);
+
+    expect(tableMarkupForClipboard(live)).not.toContain("data-from");
   });
 });
