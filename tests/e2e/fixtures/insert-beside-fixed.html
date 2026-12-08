@@ -24,3 +24,22 @@
     </div>
   </div>
 </div>
+
+<!-- A table too narrow for a fill column's 60px floor and its fixed column
+     together: the fill column must not take so much that the fixed column's
+     cell, which is as wide as its padding and border at least, sticks out. -->
+<div id="narrow-host" style="width: 70px">
+  <div
+    id="narrow-table"
+    class="bloom-table"
+    data-column-widths="fill,100px"
+    data-row-heights="hug"
+  >
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">e</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">f</div>
+    </div>
+  </div>
+</div>

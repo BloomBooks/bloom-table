@@ -69,3 +69,31 @@ for (const axis of ["column", "row"] as Axis[]) {
     ).toBe(axis === "column" ? 60 : 20);
   });
 }
+
+test("a fill column's floor leaves room for a fixed column's cell in a narrow table", async ({
+  page,
+}) => {
+  await page.goto("/demo/ui-harness.html?fixture=insert-beside-fixed");
+  await page.waitForSelector("#narrow-table");
+  const result = await page.evaluate(() => {
+    const table = document.getElementById("narrow-table") as HTMLElement;
+    const cells = Array.from(table.querySelectorAll(":scope > .bloom-cell")) as HTMLElement[];
+    return {
+      tableWidth: table.getBoundingClientRect().width,
+      tableRight: table.getBoundingClientRect().right,
+      cellRights: cells.map((c) => c.getBoundingClientRect().right),
+      cellWidths: cells.map((c) => c.getBoundingClientRect().width),
+    };
+  });
+  expect(Math.round(result.tableWidth), "The table should be as wide as its 70px host.").toBe(70);
+  for (const right of result.cellRights)
+    expect(
+      right,
+      `A cell's right edge (${Math.round(right)}) should not be past the table's own ` +
+        `(${Math.round(result.tableRight)}).`,
+    ).toBeLessThanOrEqual(result.tableRight + 0.5);
+  expect(
+    result.cellWidths.map(Math.round),
+    "With too little room for the 60px floor, the two columns should share the table equally.",
+  ).toEqual([35, 35]);
+});

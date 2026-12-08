@@ -78,13 +78,14 @@ describe("table-renderer", () => {
 
   it("keeps a floor for fill and hug columns, and gives the fixed columns what the floors leave", () => {
     // 100px and 30mm (113.386px) are fixed. The two flexible columns keep 60px
-    // each (or half the table, if that is less), and the fixed columns share
-    // out the rest in proportion once they no longer fit in it.
+    // each (or a quarter of the table, one share for each of its four columns, if
+    // that is less), and the fixed columns share out the rest in proportion
+    // once they no longer fit in it.
     const table = makeTable();
     table.setAttribute("data-column-widths", "fill,100px,hug,30mm");
     table.setAttribute("data-row-heights", "hug");
     for (let i = 0; i < 4; i++) addCell(table);
-    const floor = "min(60px,calc(100% / 2))";
+    const floor = "min(60px,calc(100% / 4))";
     const left = `(100% - 2 * ${floor})`;
     expect(buildRenderModel(table).templateColumns).toBe(
       `minmax(${floor},1fr) minmax(min(100px,calc(${left} * 100 / 213.386)),100px) ` +
@@ -101,9 +102,9 @@ describe("table-renderer", () => {
     table.setAttribute("data-row-heights", "20mm,10mm,fill");
     for (let i = 0; i < 3; i++) addCell(table);
     expect(buildRenderModel(table).templateRows).toBe(
-      "minmax(min(20mm,calc((100% - 1 * min(20px,calc(100% / 1))) * 75.591 / 113.386)),20mm) " +
-        "minmax(min(10mm,calc((100% - 1 * min(20px,calc(100% / 1))) * 37.795 / 113.386)),10mm) " +
-        "minmax(min(20px,calc(100% / 1)),1fr)",
+      "minmax(min(20mm,calc((100% - 1 * min(20px,calc(100% / 3))) * 75.591 / 113.386)),20mm) " +
+        "minmax(min(10mm,calc((100% - 1 * min(20px,calc(100% / 3))) * 37.795 / 113.386)),10mm) " +
+        "minmax(min(20px,calc(100% / 3)),1fr)",
     );
   });
 
@@ -608,13 +609,13 @@ describe("table-renderer", () => {
     g.setAttribute("data-row-heights", "20px,hug");
     const m = buildRenderModel(g);
     expect(m.templateColumns).toBe(
-      "minmax(min(60px,calc(100% / 2)),max-content) " +
-        "minmax(min(100px,calc((100% - 2 * min(60px,calc(100% / 2))) * 100 / 100)),100px) " +
-        "minmax(min(60px,calc(100% / 2)),1fr)",
+      "minmax(min(60px,calc(100% / 3)),max-content) " +
+        "minmax(min(100px,calc((100% - 2 * min(60px,calc(100% / 3))) * 100 / 100)),100px) " +
+        "minmax(min(60px,calc(100% / 3)),1fr)",
     );
     expect(m.templateRows).toBe(
-      "minmax(min(20px,calc((100% - 1 * min(20px,calc(100% / 1))) * 20 / 20)),20px) " +
-        "minmax(min(20px,calc(100% / 1)),max-content)",
+      "minmax(min(20px,calc((100% - 1 * min(20px,calc(100% / 2))) * 20 / 20)),20px) " +
+        "minmax(min(20px,calc(100% / 2)),max-content)",
     );
   });
 

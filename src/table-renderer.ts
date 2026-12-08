@@ -87,10 +87,12 @@ function formatPixels(px: number): string {
  * the table out this way:
  *
  * A "fill" or "hug" track always keeps a floor of `floorPx`, so that it stays
- * big enough to use; where the table has less than one floor for each of them,
- * they share it equally. The floor also keeps the track at least as big as its
+ * big enough to use. The floor also keeps the track at least as big as its
  * cells' own padding and border, which a cell cannot shrink below: a track
- * given nothing would leave its cells sticking out past the table's edge.
+ * given nothing would leave its cells sticking out past the table's edge. The
+ * fixed tracks' cells need the same room, so in a table too small for a floor
+ * for every track, the floor is an equal share of the table among all of its
+ * tracks, fixed ones included.
  *
  * A track of a fixed size (px or mm, which is what a drag sets) keeps that size
  * while the fixed tracks fit in what the floors leave. Past that, every fixed
@@ -125,8 +127,9 @@ function buildTrackTemplate(sizes: string[], floorPx: number, gap: string | null
   const totalFixed = fixed.reduce<number>((sum, px) => sum + (px ?? 0), 0);
   const flexibleCount = sizes.filter(isFlexibleSize).length;
   const space = gap && sizes.length > 1 ? `(100% - ${sizes.length - 1} * ${gap})` : "100%";
+  const sharingCount = flexibleCount + fixed.filter((px) => px !== null && px > 0).length;
   const hasFloors = floorPx > 0 && flexibleCount > 0;
-  const minimum = hasFloors ? `min(${floorPx}px,calc(${space} / ${flexibleCount}))` : "0";
+  const minimum = hasFloors ? `min(${floorPx}px,calc(${space} / ${sharingCount}))` : "0";
   // What the fixed tracks share when they do not fit: the table less the floors.
   const fixedSpace = hasFloors ? `(${space} - ${flexibleCount} * ${minimum})` : space;
   return sizes
