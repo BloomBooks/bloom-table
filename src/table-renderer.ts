@@ -86,17 +86,21 @@ function formatPixels(px: number): string {
  * would overflow its own box, past the outline of the table. So the tracks share
  * the table out this way:
  *
- * A track of a fixed size (px or mm, which is what a drag sets) keeps that size
- * while the fixed tracks fit in the table together. Past that, every fixed track
- * shrinks by the same proportion, so the sizes a person set keep their relation
- * to each other in a container that has lost space; the alternative, dropping
- * such a track back to "fill", would throw those sizes away.
+ * A "fill" or "hug" track always keeps a floor of `floorPx`, so that it stays
+ * big enough to use. The floor also keeps the track at least as big as its
+ * cells' own padding and border, which a cell cannot shrink below: a track
+ * given nothing would leave its cells sticking out past the table's edge. The
+ * fixed tracks' cells need the same room, so in a table too small for a floor
+ * for every track, the floor is an equal share of the table among all of its
+ * tracks, fixed ones included.
  *
- * A "fill" or "hug" track carries a floor of `floorPx`, so that it stays
- * big enough to use, but only out of the space the fixed tracks leave: where
- * that is less than one floor each, they share it equally, down to nothing when
- * the fixed tracks take it all. A person who drags a line far enough gets a
- * very thin track rather than a table that spills out of its container.
+ * A track of a fixed size (px or mm, which is what a drag sets) keeps that size
+ * while the fixed tracks fit in what the floors leave. Past that, every fixed
+ * track shrinks by the same proportion, so the sizes a person set keep their
+ * relation to each other in a container that has lost space; the alternative,
+ * dropping such a track back to "fill", would throw those sizes away. Fixed
+ * tracks get past what fits by more than a drag: inserting a row or column
+ * copies the size of the one beside it, and a container can shrink.
  *
  * What the tracks share is the table less the gaps between them. `gap` is the
  * gap render() applies along this axis from data-gap-x or data-gap-y, if any; a
@@ -123,18 +127,18 @@ function buildTrackTemplate(sizes: string[], floorPx: number, gap: string | null
   const totalFixed = fixed.reduce<number>((sum, px) => sum + (px ?? 0), 0);
   const flexibleCount = sizes.filter(isFlexibleSize).length;
   const space = gap && sizes.length > 1 ? `(100% - ${sizes.length - 1} * ${gap})` : "100%";
-  let minimum: string;
-  if (floorPx === 0) minimum = "0";
-  else if (totalFixed > 0)
-    minimum = `min(${floorPx}px,max(0px,calc((${space} - ${formatPixels(totalFixed)}px) / ${flexibleCount})))`;
-  else minimum = `min(${floorPx}px,calc(${space} / ${flexibleCount}))`;
+  const sharingCount = flexibleCount + fixed.filter((px) => px !== null && px > 0).length;
+  const hasFloors = floorPx > 0 && flexibleCount > 0;
+  const minimum = hasFloors ? `min(${floorPx}px,calc(${space} / ${sharingCount}))` : "0";
+  // What the fixed tracks share when they do not fit: the table less the floors.
+  const fixedSpace = hasFloors ? `(${space} - ${flexibleCount} * ${minimum})` : space;
   return sizes
     .map((size, index) => {
       const px = fixed[index];
       if (px === null) return makeSizeRule(size, minimum);
       // Only zero-sized fixed tracks: nothing to share out.
       if (totalFixed <= 0) return size.trim();
-      const share = `calc(${space} * ${formatPixels(px)} / ${formatPixels(totalFixed)})`;
+      const share = `calc(${fixedSpace} * ${formatPixels(px)} / ${formatPixels(totalFixed)})`;
       return `minmax(min(${size.trim()},${share}),${size.trim()})`;
     })
     .join(" ");
