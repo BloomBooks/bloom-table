@@ -63,48 +63,55 @@ describe("table-renderer", () => {
   });
 
   it("scales pixel column widths in proportion when they no longer fit", () => {
-    // 200px and 100px keep those widths in a table 300px or wider, and share a
-    // narrower table two-to-one, which is the ratio the person dragged.
+    // 200px and 100px keep those widths in a table 300px or wider. In a narrower
+    // one each keeps the 24px floor of a fixed column, and they share the rest
+    // two-to-one, which is the ratio the person dragged.
     const table = makeTable();
     table.setAttribute("data-column-widths", "200px,100px");
     table.setAttribute("data-row-heights", "hug");
     addCell(table);
     addCell(table);
     const model = buildRenderModel(table);
+    const floor = "min(24px,calc(100% / 2))";
+    const left = `(100% - 2 * ${floor})`;
     expect(model.templateColumns).toBe(
-      "minmax(min(200px,calc(100% * 200 / 300)),200px) minmax(min(100px,calc(100% * 100 / 300)),100px)",
+      `minmax(min(200px,calc(${floor} + ${left} * 200 / 300)),200px) ` +
+        `minmax(min(100px,calc(${floor} + ${left} * 100 / 300)),100px)`,
     );
   });
 
   it("keeps a floor for fill and hug columns, and gives the fixed columns what the floors leave", () => {
-    // 100px and 30mm (113.386px) are fixed. The two flexible columns keep 60px
-    // each (or a quarter of the table, one share for each of its four columns, if
-    // that is less), and the fixed columns share out the rest in proportion
-    // once they no longer fit in it.
+    // 100px and 30mm (113.386px) are fixed. The flexible columns keep a floor of
+    // 60px and the fixed ones 24px (or a quarter of the table, one share for each
+    // of its four columns, if that is less). Once the fixed columns no longer
+    // fit, each gets its floor and a share in proportion of what the floors leave.
     const table = makeTable();
     table.setAttribute("data-column-widths", "fill,100px,hug,30mm");
     table.setAttribute("data-row-heights", "hug");
     for (let i = 0; i < 4; i++) addCell(table);
     const floor = "min(60px,calc(100% / 4))";
-    const left = `(100% - 2 * ${floor})`;
+    const fixedFloor = "min(24px,calc(100% / 4))";
+    const left = `(100% - 2 * ${floor} - 2 * ${fixedFloor})`;
     expect(buildRenderModel(table).templateColumns).toBe(
-      `minmax(${floor},1fr) minmax(min(100px,calc(${left} * 100 / 213.386)),100px) ` +
-        `minmax(${floor},max-content) minmax(min(30mm,calc(${left} * 113.386 / 213.386)),30mm)`,
+      `minmax(${floor},1fr) minmax(min(100px,calc(${fixedFloor} + ${left} * 100 / 213.386)),100px) ` +
+        `minmax(${floor},max-content) minmax(min(30mm,calc(${fixedFloor} + ${left} * 113.386 / 213.386)),30mm)`,
     );
   });
 
   it("shares the table's height among fixed rows the way it shares its width among fixed columns", () => {
     // A drag stores a row height in mm. Two rows of 20mm and 10mm keep those
-    // heights while they fit, and share a shorter table two-to-one, less the
-    // 20px floor that the fill row keeps.
+    // heights while they fit. In a shorter table every row keeps a 20px floor,
+    // and the two fixed rows share what the floors leave two-to-one.
     const table = makeTable();
     table.setAttribute("data-column-widths", "fill");
     table.setAttribute("data-row-heights", "20mm,10mm,fill");
     for (let i = 0; i < 3; i++) addCell(table);
+    const floor = "min(20px,calc(100% / 3))";
+    const left = `(100% - 1 * ${floor} - 2 * ${floor})`;
     expect(buildRenderModel(table).templateRows).toBe(
-      "minmax(min(20mm,calc((100% - 1 * min(20px,calc(100% / 3))) * 75.591 / 113.386)),20mm) " +
-        "minmax(min(10mm,calc((100% - 1 * min(20px,calc(100% / 3))) * 37.795 / 113.386)),10mm) " +
-        "minmax(min(20px,calc(100% / 3)),1fr)",
+      `minmax(min(20mm,calc(${floor} + ${left} * 75.591 / 113.386)),20mm) ` +
+        `minmax(min(10mm,calc(${floor} + ${left} * 37.795 / 113.386)),10mm) ` +
+        `minmax(${floor},1fr)`,
     );
   });
 
@@ -118,8 +125,11 @@ describe("table-renderer", () => {
     table.setAttribute("data-gap-y", "10px");
     for (let i = 0; i < 4; i++) addCell(table);
     const model = buildRenderModel(table);
+    const space = "(100% - 1 * 10px)";
+    const floor = `min(20px,calc(${space} / 2))`;
+    const share = `calc(${floor} + (${space} - 2 * ${floor}) * 300 / 600)`;
     expect(model.templateRows).toBe(
-      "minmax(min(300px,calc((100% - 1 * 10px) * 300 / 600)),300px) minmax(min(300px,calc((100% - 1 * 10px) * 300 / 600)),300px)",
+      `minmax(min(300px,${share}),300px) minmax(min(300px,${share}),300px)`,
     );
     expect(model.templateColumns).toBe(
       "minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr) minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr)",
@@ -608,14 +618,18 @@ describe("table-renderer", () => {
     g.setAttribute("data-column-widths", "hug,100px,fill");
     g.setAttribute("data-row-heights", "20px,hug");
     const m = buildRenderModel(g);
+    const columnFloor = "min(60px,calc(100% / 3))";
+    const fixedColumnFloor = "min(24px,calc(100% / 3))";
+    const columnsLeft = `(100% - 2 * ${columnFloor} - 1 * ${fixedColumnFloor})`;
     expect(m.templateColumns).toBe(
-      "minmax(min(60px,calc(100% / 3)),max-content) " +
-        "minmax(min(100px,calc((100% - 2 * min(60px,calc(100% / 3))) * 100 / 100)),100px) " +
-        "minmax(min(60px,calc(100% / 3)),1fr)",
+      `minmax(${columnFloor},max-content) ` +
+        `minmax(min(100px,calc(${fixedColumnFloor} + ${columnsLeft} * 100 / 100)),100px) ` +
+        `minmax(${columnFloor},1fr)`,
     );
+    const rowFloor = "min(20px,calc(100% / 2))";
     expect(m.templateRows).toBe(
-      "minmax(min(20px,calc((100% - 1 * min(20px,calc(100% / 2))) * 20 / 20)),20px) " +
-        "minmax(min(20px,calc(100% / 2)),max-content)",
+      `minmax(min(20px,calc(${rowFloor} + (100% - 1 * ${rowFloor} - 1 * ${rowFloor}) * 20 / 20)),20px) ` +
+        `minmax(${rowFloor},max-content)`,
     );
   });
 
@@ -628,12 +642,12 @@ describe("table-renderer", () => {
 
     render(g);
 
-    expect(g.style.gridTemplateColumns).toBe(
-      "minmax(min(100px,calc(100% * 100 / 200)),100px) minmax(min(100px,calc(100% * 100 / 200)),100px)",
-    );
-    expect(g.style.gridTemplateRows).toBe(
-      "minmax(min(30px,calc(100% * 30 / 60)),30px) minmax(min(30px,calc(100% * 30 / 60)),30px)",
-    );
+    const columnFloor = "min(24px,calc(100% / 2))";
+    const column = `minmax(min(100px,calc(${columnFloor} + (100% - 2 * ${columnFloor}) * 100 / 200)),100px)`;
+    expect(g.style.gridTemplateColumns).toBe(`${column} ${column}`);
+    const rowFloor = "min(20px,calc(100% / 2))";
+    const row = `minmax(min(30px,calc(${rowFloor} + (100% - 2 * ${rowFloor}) * 30 / 60)),30px)`;
+    expect(g.style.gridTemplateRows).toBe(`${row} ${row}`);
     expect(a.style.getPropertyValue("--span-x")).toBe("2");
     expect(a.style.getPropertyValue("--span-y")).toBe("1");
     expect(b.style.getPropertyValue("--span-x")).toBe("1");

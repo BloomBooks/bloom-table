@@ -19,6 +19,9 @@ import { entryAtV, entryAtH, splitV, splitH, hasPositiveGap } from "./edge-entri
 // has room for them (see buildTrackTemplate).
 const MIN_COLUMN_WIDTH_PX = 60;
 export const MIN_ROW_HEIGHT_PX = 20;
+// The floor a fixed column keeps (see fixedTrackFloorPx). A fixed row keeps
+// MIN_ROW_HEIGHT_PX, which is already that small.
+const MIN_FIXED_COLUMN_WIDTH_PX = 24;
 
 /**
  * The floor, in px, each "fill" or "hug" track of this table keeps while the
@@ -29,6 +32,17 @@ export const MIN_ROW_HEIGHT_PX = 20;
 export function trackFloorPx(table: HTMLElement, type: "row" | "column"): number {
   if (isNestedTable(table)) return 0;
   return type === "column" ? MIN_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
+}
+
+/**
+ * The floor, in px, each fixed track of this table keeps when the fixed tracks
+ * no longer fit (see buildTrackTemplate). It is only a little more than a cell's
+ * padding and border at the default --cell-padding, so that the fixed tracks keep
+ * close to the ratio a person dragged them to. A nested table's tracks have none.
+ */
+function fixedTrackFloorPx(table: HTMLElement, type: "row" | "column"): number {
+  if (isNestedTable(table)) return 0;
+  return type === "column" ? MIN_FIXED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
 }
 
 // Note: We avoid hardcoding defaults in the renderer. Instead, we read
@@ -86,21 +100,24 @@ function formatPixels(px: number): string {
  * would overflow its own box, past the outline of the table. So the tracks share
  * the table out this way:
  *
- * A "fill" or "hug" track always keeps a floor of `floorPx`, so that it stays
- * big enough to use. The floor also keeps the track at least as big as its
- * cells' own padding and border, which a cell cannot shrink below: a track
- * given nothing would leave its cells sticking out past the table's edge. The
- * fixed tracks' cells need the same room, so in a table too small for a floor
- * for every track, the floor is an equal share of the table among all of its
- * tracks, fixed ones included.
+ * Every track keeps a floor: `floors.flexible` for a "fill" or "hug" track, so
+ * that it stays big enough to use, and the smaller `floors.fixed` for a fixed
+ * one (or its own size, if that is smaller still). The floor keeps the track at
+ * least as big as its cells' own padding and border, which a cell cannot shrink
+ * below: a track given less would leave its cells sticking out past the table's
+ * edge. In a table too small for a floor for every track, each floor is at most
+ * an equal share of the table among all of its tracks.
  *
  * A track of a fixed size (px or mm, which is what a drag sets) keeps that size
- * while the fixed tracks fit in what the floors leave. Past that, every fixed
- * track shrinks by the same proportion, so the sizes a person set keep their
- * relation to each other in a container that has lost space; the alternative,
- * dropping such a track back to "fill", would throw those sizes away. Fixed
- * tracks get past what fits by more than a drag: inserting a row or column
- * copies the size of the one beside it, and a container can shrink.
+ * while the tracks fit. Past that, each fixed track gets its floor plus a share
+ * of what the floors leave, in proportion to its size, so the sizes a person set
+ * keep their relation to each other in a container that has lost space; the
+ * alternative, dropping such a track back to "fill", would throw those sizes
+ * away. A "fill" or "hug" track then gets its floor. Fixed tracks get past what
+ * fits by more than a drag: inserting a row or column copies the size of the one
+ * beside it, and a container can shrink. Because each fixed track's maximum is
+ * its own size, the grid gives back any room the shares leave over, so tracks
+ * that fit are never shrunk.
  *
  * What the tracks share is the table less the gaps between them. `gap` is the
  * gap render() applies along this axis from data-gap-x or data-gap-y, if any; a
@@ -122,23 +139,36 @@ function formatPixels(px: number): string {
  * A nested table is pinned to its host cell, which owns the space. It shares
  * the cell out by the same rules, but its floor is 0 (see trackFloorPx).
  */
-function buildTrackTemplate(sizes: string[], floorPx: number, gap: string | null): string {
+function buildTrackTemplate(
+  sizes: string[],
+  floors: { flexible: number; fixed: number },
+  gap: string | null,
+): string {
   const fixed = sizes.map(fixedSizeInPixels);
   const totalFixed = fixed.reduce<number>((sum, px) => sum + (px ?? 0), 0);
   const flexibleCount = sizes.filter(isFlexibleSize).length;
+  const fixedCount = fixed.filter((px) => px !== null && px > 0).length;
   const space = gap && sizes.length > 1 ? `(100% - ${sizes.length - 1} * ${gap})` : "100%";
-  const sharingCount = flexibleCount + fixed.filter((px) => px !== null && px > 0).length;
-  const hasFloors = floorPx > 0 && flexibleCount > 0;
-  const minimum = hasFloors ? `min(${floorPx}px,calc(${space} / ${sharingCount}))` : "0";
-  // What the fixed tracks share when they do not fit: the table less the floors.
-  const fixedSpace = hasFloors ? `(${space} - ${flexibleCount} * ${minimum})` : space;
+  const sharingCount = flexibleCount + fixedCount;
+  const hasFloors = floors.flexible > 0 && sharingCount > 0;
+  const floorOf = (px: number) => `min(${px}px,calc(${space} / ${sharingCount}))`;
+  const minimum = hasFloors ? floorOf(floors.flexible) : "0";
+  const fixedMinimum = hasFloors ? floorOf(floors.fixed) : "0";
+  // What the fixed tracks share in proportion, above the floor each of them keeps: the table
+  // less every track's floor.
+  const reserved = [
+    flexibleCount > 0 ? ` - ${flexibleCount} * ${minimum}` : "",
+    fixedCount > 0 ? ` - ${fixedCount} * ${fixedMinimum}` : "",
+  ].join("");
+  const aboveFloors = hasFloors ? `(${space}${reserved})` : space;
   return sizes
     .map((size, index) => {
       const px = fixed[index];
       if (px === null) return makeSizeRule(size, minimum);
       // Only zero-sized fixed tracks: nothing to share out.
       if (totalFixed <= 0) return size.trim();
-      const share = `calc(${fixedSpace} * ${formatPixels(px)} / ${formatPixels(totalFixed)})`;
+      const proportion = `${aboveFloors} * ${formatPixels(px)} / ${formatPixels(totalFixed)}`;
+      const share = hasFloors ? `calc(${fixedMinimum} + ${proportion})` : `calc(${proportion})`;
       return `minmax(min(${size.trim()},${share}),${size.trim()})`;
     })
     .join(" ");
@@ -263,12 +293,12 @@ export function buildRenderModel(table: HTMLElement): RenderModel {
 
   const templateColumns = buildTrackTemplate(
     columnWidths,
-    trackFloorPx(table, "column"),
+    { flexible: trackFloorPx(table, "column"), fixed: fixedTrackFloorPx(table, "column") },
     firstGap(getGapX(table)),
   );
   const templateRows = buildTrackTemplate(
     rowHeights,
-    trackFloorPx(table, "row"),
+    { flexible: trackFloorPx(table, "row"), fixed: fixedTrackFloorPx(table, "row") },
     firstGap(getGapY(table)),
   );
 

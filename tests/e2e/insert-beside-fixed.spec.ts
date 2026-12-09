@@ -97,3 +97,37 @@ test("a fill column's floor leaves room for a fixed column's cell in a narrow ta
     "With too little room for the 60px floor, the two columns should share the table equally.",
   ).toEqual([35, 35]);
 });
+
+test("a short fixed row keeps its size when the fixed rows over-fill a short table", async ({
+  page,
+}) => {
+  await page.goto("/demo/ui-harness.html?fixture=insert-beside-fixed");
+  await page.waitForSelector("#short-table");
+  const result = await page.evaluate(() => {
+    const table = document.getElementById("short-table") as HTMLElement;
+    const cells = Array.from(table.querySelectorAll(":scope > .bloom-cell")) as HTMLElement[];
+    return {
+      tableHeight: table.getBoundingClientRect().height,
+      tableBottom: table.getBoundingClientRect().bottom,
+      cellBottoms: cells.map((c) => c.getBoundingClientRect().bottom),
+      cellHeights: cells.map((c) => c.getBoundingClientRect().height),
+    };
+  });
+  expect(Math.round(result.tableHeight), "The table should be as tall as its 100px host.").toBe(
+    100,
+  );
+  for (const bottom of result.cellBottoms)
+    expect(
+      bottom,
+      `A cell's bottom edge (${Math.round(bottom)}) should not be past the table's own ` +
+        `(${Math.round(result.tableBottom)}).`,
+    ).toBeLessThanOrEqual(result.tableBottom + 0.5);
+  expect(
+    Math.round(result.cellHeights[3]),
+    "The 20px row is no bigger than the floor, so it should keep its whole size.",
+  ).toBe(20);
+  expect(
+    result.cellHeights[0],
+    "The 44px rows should have shrunk to share what the floors leave.",
+  ).toBeLessThan(44);
+});
