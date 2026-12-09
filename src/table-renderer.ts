@@ -105,19 +105,21 @@ function formatPixels(px: number): string {
  * one (or its own size, if that is smaller still). The floor keeps the track at
  * least as big as its cells' own padding and border, which a cell cannot shrink
  * below: a track given less would leave its cells sticking out past the table's
- * edge. In a table too small for a floor for every track, each floor is at most
- * an equal share of the table among all of its tracks.
+ * edge. A "fill" or "hug" track's floor is at most an equal share of the table
+ * among all of its tracks.
  *
- * A track of a fixed size (px or mm, which is what a drag sets) keeps that size
- * while the tracks fit. Past that, each fixed track gets its floor plus a share
- * of what the floors leave, in proportion to its size, so the sizes a person set
- * keep their relation to each other in a container that has lost space; the
- * alternative, dropping such a track back to "fill", would throw those sizes
- * away. A "fill" or "hug" track then gets its floor. Fixed tracks get past what
- * fits by more than a drag: inserting a row or column copies the size of the one
- * beside it, and a container can shrink. Because each fixed track's maximum is
- * its own size, the grid gives back any room the shares leave over, so tracks
- * that fit are never shrunk.
+ * A track of a fixed size (px or mm, which is what a drag sets) is guaranteed
+ * that size whenever the fixed tracks fit in what the "fill" and "hug" floors
+ * leave, even when a "hug" track's content wants more than its floor: the size
+ * is one a person chose, and a drag lets them choose it only when it fits that
+ * way. Past that, each fixed track gets its floor plus a part of what the floors
+ * leave, in proportion to how much it has above its floor, so no fixed track is
+ * squeezed below its floor and the sizes a person set keep close to their
+ * relation to each other; the alternative, dropping such a track back to "fill",
+ * would throw those sizes away. When even the fixed floors do not fit, they
+ * shrink in proportion to share what there is. Fixed tracks get past what fits
+ * by more than a drag: inserting a row or column copies the size of the one
+ * beside it, and a container can shrink.
  *
  * What the tracks share is the table less the gaps between them. `gap` is the
  * gap render() applies along this axis from data-gap-x or data-gap-y, if any; a
@@ -150,25 +152,40 @@ function buildTrackTemplate(
   const fixedCount = fixed.filter((px) => px !== null && px > 0).length;
   const space = gap && sizes.length > 1 ? `(100% - ${sizes.length - 1} * ${gap})` : "100%";
   const sharingCount = flexibleCount + fixedCount;
-  const hasFloors = floors.flexible > 0 && sharingCount > 0;
-  const floorOf = (px: number) => `min(${px}px,calc(${space} / ${sharingCount}))`;
-  const minimum = hasFloors ? floorOf(floors.flexible) : "0";
-  const fixedMinimum = hasFloors ? floorOf(floors.fixed) : "0";
-  // What the fixed tracks share in proportion, above the floor each of them keeps: the table
-  // less every track's floor.
-  const reserved = [
-    flexibleCount > 0 ? ` - ${flexibleCount} * ${minimum}` : "",
-    fixedCount > 0 ? ` - ${fixedCount} * ${fixedMinimum}` : "",
-  ].join("");
-  const aboveFloors = hasFloors ? `(${space}${reserved})` : space;
+  const minimum =
+    floors.flexible > 0 && sharingCount > 0
+      ? `min(${floors.flexible}px,calc(${space} / ${sharingCount}))`
+      : "0";
+  // What the fixed tracks share: the table less the "fill" and "hug" floors.
+  const available =
+    minimum !== "0" && flexibleCount > 0 ? `(${space} - ${flexibleCount} * ${minimum})` : space;
+  // Each fixed track's own floor, and how much it has above that floor.
+  const floorOfTrack = (px: number) => Math.min(px, floors.fixed);
+  const totalFloors = fixed.reduce<number>((sum, px) => sum + (px ? floorOfTrack(px) : 0), 0);
+  const totalAbove = totalFixed - totalFloors;
   return sizes
     .map((size, index) => {
       const px = fixed[index];
       if (px === null) return makeSizeRule(size, minimum);
       // Only zero-sized fixed tracks: nothing to share out.
       if (totalFixed <= 0) return size.trim();
-      const proportion = `${aboveFloors} * ${formatPixels(px)} / ${formatPixels(totalFixed)}`;
-      const share = hasFloors ? `calc(${fixedMinimum} + ${proportion})` : `calc(${proportion})`;
+      const floor = floorOfTrack(px);
+      const above = px - floor;
+      const parts: string[] = [];
+      // The track's floor, or its part of the available space when that is less than the
+      // floors together.
+      if (floor > 0)
+        parts.push(
+          `min(${available},${formatPixels(totalFloors)}px) * ${formatPixels(floor)} / ${formatPixels(totalFloors)}`,
+        );
+      // Its part of what the available space has beyond the floors, in proportion to how
+      // much it has above its own floor. That is all of it when the fixed tracks fit.
+      if (above > 0) {
+        const beyondFloors =
+          totalFloors > 0 ? `max(0px,${available} - ${formatPixels(totalFloors)}px)` : available;
+        parts.push(`${beyondFloors} * ${formatPixels(above)} / ${formatPixels(totalAbove)}`);
+      }
+      const share = parts.length ? `calc(${parts.join(" + ")})` : "0px";
       return `minmax(min(${size.trim()},${share}),${size.trim()})`;
     })
     .join(" ");

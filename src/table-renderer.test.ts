@@ -16,6 +16,24 @@ function addCell(table: HTMLElement, spanX = 1, spanY = 1): HTMLElement {
   return cell;
 }
 
+/**
+ * The template rule expected for a fixed track: its floor's part of the space the
+ * fixed tracks share, plus its part of what that space has beyond all their floors.
+ */
+function fixedTrack(
+  size: string,
+  available: string,
+  floor: { px: number; total: number },
+  above: { px: number; total: number },
+): string {
+  const parts: string[] = [];
+  if (floor.px > 0)
+    parts.push(`min(${available},${floor.total}px) * ${floor.px} / ${floor.total}`);
+  if (above.px > 0)
+    parts.push(`max(0px,${available} - ${floor.total}px) * ${above.px} / ${above.total}`);
+  return `minmax(min(${size},calc(${parts.join(" + ")})),${size})`;
+}
+
 describe("table-renderer", () => {
   it("gives a top-level table the standard track minimums", () => {
     const table = makeTable();
@@ -64,54 +82,56 @@ describe("table-renderer", () => {
 
   it("scales pixel column widths in proportion when they no longer fit", () => {
     // 200px and 100px keep those widths in a table 300px or wider. In a narrower
-    // one each keeps the 24px floor of a fixed column, and they share the rest
-    // two-to-one, which is the ratio the person dragged.
+    // one each keeps the 24px floor of a fixed column, and they share the rest in
+    // proportion to what each has above it, 176 to 76.
     const table = makeTable();
     table.setAttribute("data-column-widths", "200px,100px");
     table.setAttribute("data-row-heights", "hug");
     addCell(table);
     addCell(table);
     const model = buildRenderModel(table);
-    const floor = "min(24px,calc(100% / 2))";
-    const left = `(100% - 2 * ${floor})`;
     expect(model.templateColumns).toBe(
-      `minmax(min(200px,calc(${floor} + ${left} * 200 / 300)),200px) ` +
-        `minmax(min(100px,calc(${floor} + ${left} * 100 / 300)),100px)`,
+      fixedTrack("200px", "100%", { px: 24, total: 48 }, { px: 176, total: 252 }) +
+        " " +
+        fixedTrack("100px", "100%", { px: 24, total: 48 }, { px: 76, total: 252 }),
     );
   });
 
   it("keeps a floor for fill and hug columns, and gives the fixed columns what the floors leave", () => {
     // 100px and 30mm (113.386px) are fixed. The flexible columns keep a floor of
-    // 60px and the fixed ones 24px (or a quarter of the table, one share for each
-    // of its four columns, if that is less). Once the fixed columns no longer
-    // fit, each gets its floor and a share in proportion of what the floors leave.
+    // 60px (or a quarter of the table, one share for each of its four columns, if
+    // that is less), and the fixed ones share what those floors leave: each keeps
+    // its 24px floor and a part of the rest in proportion to what it has above it.
     const table = makeTable();
     table.setAttribute("data-column-widths", "fill,100px,hug,30mm");
     table.setAttribute("data-row-heights", "hug");
     for (let i = 0; i < 4; i++) addCell(table);
     const floor = "min(60px,calc(100% / 4))";
-    const fixedFloor = "min(24px,calc(100% / 4))";
-    const left = `(100% - 2 * ${floor} - 2 * ${fixedFloor})`;
+    const available = `(100% - 2 * ${floor})`;
     expect(buildRenderModel(table).templateColumns).toBe(
-      `minmax(${floor},1fr) minmax(min(100px,calc(${fixedFloor} + ${left} * 100 / 213.386)),100px) ` +
-        `minmax(${floor},max-content) minmax(min(30mm,calc(${fixedFloor} + ${left} * 113.386 / 213.386)),30mm)`,
+      `minmax(${floor},1fr) ` +
+        fixedTrack("100px", available, { px: 24, total: 48 }, { px: 76, total: 165.386 }) +
+        ` minmax(${floor},max-content) ` +
+        fixedTrack("30mm", available, { px: 24, total: 48 }, { px: 89.386, total: 165.386 }),
     );
   });
 
   it("shares the table's height among fixed rows the way it shares its width among fixed columns", () => {
     // A drag stores a row height in mm. Two rows of 20mm and 10mm keep those
-    // heights while they fit. In a shorter table every row keeps a 20px floor,
-    // and the two fixed rows share what the floors leave two-to-one.
+    // heights while they fit beside the fill row's 20px floor. In a shorter table
+    // each keeps a 20px floor too, and they share the rest in proportion to what
+    // each has above that floor.
     const table = makeTable();
     table.setAttribute("data-column-widths", "fill");
     table.setAttribute("data-row-heights", "20mm,10mm,fill");
     for (let i = 0; i < 3; i++) addCell(table);
     const floor = "min(20px,calc(100% / 3))";
-    const left = `(100% - 1 * ${floor} - 2 * ${floor})`;
+    const available = `(100% - 1 * ${floor})`;
     expect(buildRenderModel(table).templateRows).toBe(
-      `minmax(min(20mm,calc(${floor} + ${left} * 75.591 / 113.386)),20mm) ` +
-        `minmax(min(10mm,calc(${floor} + ${left} * 37.795 / 113.386)),10mm) ` +
-        `minmax(${floor},1fr)`,
+      fixedTrack("20mm", available, { px: 20, total: 40 }, { px: 55.591, total: 73.386 }) +
+        " " +
+        fixedTrack("10mm", available, { px: 20, total: 40 }, { px: 17.795, total: 73.386 }) +
+        ` minmax(${floor},1fr)`,
     );
   });
 
@@ -125,12 +145,13 @@ describe("table-renderer", () => {
     table.setAttribute("data-gap-y", "10px");
     for (let i = 0; i < 4; i++) addCell(table);
     const model = buildRenderModel(table);
-    const space = "(100% - 1 * 10px)";
-    const floor = `min(20px,calc(${space} / 2))`;
-    const share = `calc(${floor} + (${space} - 2 * ${floor}) * 300 / 600)`;
-    expect(model.templateRows).toBe(
-      `minmax(min(300px,${share}),300px) minmax(min(300px,${share}),300px)`,
+    const row = fixedTrack(
+      "300px",
+      "(100% - 1 * 10px)",
+      { px: 20, total: 40 },
+      { px: 280, total: 560 },
     );
+    expect(model.templateRows).toBe(`${row} ${row}`);
     expect(model.templateColumns).toBe(
       "minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr) minmax(min(60px,calc((100% - 1 * 4px) / 2)),1fr)",
     );
@@ -619,17 +640,21 @@ describe("table-renderer", () => {
     g.setAttribute("data-row-heights", "20px,hug");
     const m = buildRenderModel(g);
     const columnFloor = "min(60px,calc(100% / 3))";
-    const fixedColumnFloor = "min(24px,calc(100% / 3))";
-    const columnsLeft = `(100% - 2 * ${columnFloor} - 1 * ${fixedColumnFloor})`;
     expect(m.templateColumns).toBe(
       `minmax(${columnFloor},max-content) ` +
-        `minmax(min(100px,calc(${fixedColumnFloor} + ${columnsLeft} * 100 / 100)),100px) ` +
-        `minmax(${columnFloor},1fr)`,
+        fixedTrack(
+          "100px",
+          `(100% - 2 * ${columnFloor})`,
+          { px: 24, total: 24 },
+          { px: 76, total: 76 },
+        ) +
+        ` minmax(${columnFloor},1fr)`,
     );
+    // A 20px row is no bigger than a row's floor, so it has nothing above it.
     const rowFloor = "min(20px,calc(100% / 2))";
     expect(m.templateRows).toBe(
-      `minmax(min(20px,calc(${rowFloor} + (100% - 1 * ${rowFloor} - 1 * ${rowFloor}) * 20 / 20)),20px) ` +
-        `minmax(${rowFloor},max-content)`,
+      fixedTrack("20px", `(100% - 1 * ${rowFloor})`, { px: 20, total: 20 }, { px: 0, total: 0 }) +
+        ` minmax(${rowFloor},max-content)`,
     );
   });
 
@@ -642,11 +667,9 @@ describe("table-renderer", () => {
 
     render(g);
 
-    const columnFloor = "min(24px,calc(100% / 2))";
-    const column = `minmax(min(100px,calc(${columnFloor} + (100% - 2 * ${columnFloor}) * 100 / 200)),100px)`;
+    const column = fixedTrack("100px", "100%", { px: 24, total: 48 }, { px: 76, total: 152 });
     expect(g.style.gridTemplateColumns).toBe(`${column} ${column}`);
-    const rowFloor = "min(20px,calc(100% / 2))";
-    const row = `minmax(min(30px,calc(${rowFloor} + (100% - 2 * ${rowFloor}) * 30 / 60)),30px)`;
+    const row = fixedTrack("30px", "100%", { px: 20, total: 40 }, { px: 10, total: 20 });
     expect(g.style.gridTemplateRows).toBe(`${row} ${row}`);
     expect(a.style.getPropertyValue("--span-x")).toBe("2");
     expect(a.style.getPropertyValue("--span-y")).toBe("1");

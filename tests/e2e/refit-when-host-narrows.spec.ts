@@ -81,10 +81,11 @@ test.describe("a table re-fits itself when its host narrows", () => {
           `own (${Math.round(narrow.table)}).`,
       ).toBeLessThanOrEqual(narrow.table + 1);
     // Each column keeps the 24px floor of a fixed column, and they share the
-    // other 102px two to one, the ratio they were given: 24 + 68 and 24 + 34.
+    // other 102px in proportion to what each has above that floor, 176 to 76:
+    // 24 + 71.2 and 24 + 30.8.
     expect(
       narrow.widths.map(Math.round),
-      "The columns should keep their floors and share the rest two to one.",
-    ).toEqual([92, 58]);
+      "The columns should keep their floors and share the rest in proportion above them.",
+    ).toEqual([95, 55]);
   });
 });

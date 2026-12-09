@@ -1,0 +1,42 @@
+<!-- e2e fixture: fixed rows beside a "hug" (Shrink) row whose three lines of
+     text want more than the row's 20px floor. In #fits-table the fixed rows
+     (150px and 30px) fit beside that floor in the 200px table; in #over-table
+     the same rows over-fill a 100px table. Loaded into the UI harness via
+     /demo/ui-harness.html?fixture=fixed-beside-hug -->
+<div id="fits-host" style="width: 200px; height: 200px">
+  <div
+    id="fits-table"
+    class="bloom-table"
+    data-column-widths="fill"
+    data-row-heights="150px,30px,hug"
+  >
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">a</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">b</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">one<br />two<br />three</div>
+    </div>
+  </div>
+</div>
+
+<div id="over-host" style="width: 200px; height: 100px">
+  <div
+    id="over-table"
+    class="bloom-table"
+    data-column-widths="fill"
+    data-row-heights="150px,30px,hug"
+  >
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">c</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">d</div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">four<br />five<br />six</div>
+    </div>
+  </div>
+</div>
