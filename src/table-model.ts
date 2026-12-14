@@ -157,6 +157,34 @@ export function setGapY(table: HTMLElement, gaps: string[] | string): void {
   table.setAttribute("data-gap-y", v);
 }
 
+/**
+ * How wide a Shrink ("hug") column may grow when the table also has an Expand
+ * ("fill") column. This is an experiment (BL-17485), kept in data-shrink-limit,
+ * so a tester can compare the choices on real tables:
+ * - "content": as wide as its text on one line, which can leave the Expand
+ *   column only its floor. This is what a table without the attribute does.
+ * - "even-share": no wider than an even share of the space the Expand and Shrink
+ *   columns divide; past that its text wraps.
+ * - "half-share": no wider than half of what each Expand column then gets.
+ * - "longest-word": as narrow as its longest word.
+ */
+export const kShrinkLimits = ["content", "even-share", "half-share", "longest-word"] as const;
+export type ShrinkLimit = (typeof kShrinkLimits)[number];
+
+/** The table's ShrinkLimit; "content" when the attribute is absent or holds anything else. */
+export function getShrinkLimit(table: HTMLElement): ShrinkLimit {
+  assert(table.classList.contains("bloom-table"), "getShrinkLimit: not a table");
+  const v = (table.getAttribute("data-shrink-limit") || "").trim();
+  return (kShrinkLimits as readonly string[]).includes(v) ? (v as ShrinkLimit) : "content";
+}
+
+/** Set the table's ShrinkLimit. "content" removes the attribute, since it is what a table without one does. */
+export function setShrinkLimit(table: HTMLElement, limit: ShrinkLimit): void {
+  assert(table.classList.contains("bloom-table"), "setShrinkLimit: not a table");
+  if (limit === "content") table.removeAttribute("data-shrink-limit");
+  else table.setAttribute("data-shrink-limit", limit);
+}
+
 export function getEdgesH(table: HTMLElement): HEdgeEntry[][] | null {
   assert(table.classList.contains("bloom-table"), "getEdgesH: not a table");
   return parseJSONAttr<HEdgeEntry[][]>(table, "data-edges-h");

@@ -26,6 +26,7 @@ import {
   snapshotCellSettings,
 } from "./structure";
 import { getCurrentContentTypeId } from "./cell-contents";
+import { kShrinkLimits } from "./table-model";
 import { withClipboardStub } from "./test-support/clipboard-stub";
 import type { CellMenuChoice, CellMenuCommand } from "./cell-menu-model";
 
@@ -367,6 +368,30 @@ describe("pill menus", () => {
 
     expect(document.body.contains(table)).toBe(false);
     expect(menuPopup()).toBe(null);
+  });
+
+  it("the Table menu's experimental Shrink choice sets the table's data-shrink-limit and renders it", () => {
+    const { table, cells } = makeTable();
+    table.setAttribute("data-column-widths", "fill,hug");
+    focusCell(cells[0]);
+    click(pill("table"));
+    const choice = (limit: string) =>
+      menuPopup()!.querySelector<HTMLButtonElement>(`[data-shrink-limit-choice="${limit}"]`)!;
+    const pressed = () =>
+      kShrinkLimits.filter(
+        (limit) => choice(limit).getAttribute("aria-pressed") === "true",
+      );
+    expect(pressed()).toEqual(["content"]);
+
+    click(choice("even-share"));
+    expect(table.getAttribute("data-shrink-limit")).toBe("even-share");
+    expect(table.style.gridTemplateColumns).toContain("fit-content(calc(100% / 2))");
+    expect(pressed()).toEqual(["even-share"]);
+
+    click(choice("content"));
+    expect(table.hasAttribute("data-shrink-limit")).toBe(false);
+    expect(table.style.gridTemplateColumns).not.toContain("fit-content");
+    expect(pressed()).toEqual(["content"]);
   });
 });
 

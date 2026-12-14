@@ -38,6 +38,15 @@
   align-items: center;
 }
 
+/* A table with data-shrink-limit caps its Shrink columns with fit-content(),
+   whose minimum is the cells' own minimum: for text, the longest word, so one
+   URL would push the grid past the table. Every other track the renderer writes
+   names its own minimum, so this reaches only those columns (see cappedHugRule
+   in table-renderer.ts). */
+.bloom-table[data-shrink-limit] > .bloom-cell {
+  min-width: 0;
+}
+
 /* A skipped cell is one that is logically "covered" by
    a previous cell's row or column span. We hide it
    completely so the CSS grid layout ignores it. */

@@ -66,8 +66,11 @@ import {
   getTableBackground,
   getColumnWidths,
   getRowHeights,
+  getShrinkLimit,
+  setShrinkLimit,
   type CellAlign,
   type CellVAlign,
+  type ShrinkLimit,
 } from "./table-model";
 import { representativeBorderColorHex, toHexColor } from "./color-utils";
 import { getCellPerimeterValueMap, getCellPerimeterColors } from "./border-state";
@@ -1730,7 +1733,42 @@ function buildTableSection(ctx: MenuCtx): HTMLElement[] {
   els.push(makeMenuItem(uiString("TableMenu.CutTable"), menuCutTable, undefined, false, kCutIconSvg));
   els.push(makeDivider());
   els.push(makeMenuItem(uiString("TableMenu.DeleteTable"), menuDeleteTable, undefined, false, kTrashIconSvg));
+  if (table) {
+    els.push(makeDivider());
+    els.push(makeMenuHeader(uiString("ShrinkLimit.Heading")));
+    els.push(buildShrinkLimitControl(table));
+  }
   return els;
+}
+
+// The experimental choice of how wide a Shrink column may get beside an Expand
+// column (ShrinkLimit in table-model.ts), one toggle per choice.
+function buildShrinkLimitControl(table: HTMLElement): HTMLElement {
+  const choices: Array<{ limit: ShrinkLimit; name: TableUiStringId; tooltip: TableUiStringId }> = [
+    { limit: "content", name: "ShrinkLimit.Content", tooltip: "ShrinkLimit.Content.Tooltip" },
+    { limit: "even-share", name: "ShrinkLimit.EvenShare", tooltip: "ShrinkLimit.EvenShare.Tooltip" },
+    { limit: "half-share", name: "ShrinkLimit.HalfShare", tooltip: "ShrinkLimit.HalfShare.Tooltip" },
+    {
+      limit: "longest-word",
+      name: "ShrinkLimit.LongestWord",
+      tooltip: "ShrinkLimit.LongestWord.Tooltip",
+    },
+  ];
+  const toggles = choices.map(({ limit, name, tooltip }) => {
+    const toggle = makeTextToggle(uiString(name), uiString(tooltip), false, () => {
+      setShrinkLimit(table, limit);
+      render(table);
+      showChosen();
+    });
+    toggle.setAttribute("data-shrink-limit-choice", limit);
+    return toggle;
+  });
+  const showChosen = () => {
+    const current = getShrinkLimit(table);
+    toggles.forEach((toggle) => setToggleActive(toggle, toggle.dataset.shrinkLimitChoice === current));
+  };
+  showChosen();
+  return makeControlRow(uiString("ShrinkLimit.Label"), toggles);
 }
 
 const sectionBuilders: Record<SectionName, (ctx: MenuCtx) => HTMLElement[]> = {
