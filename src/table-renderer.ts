@@ -25,9 +25,8 @@ const MIN_FIXED_COLUMN_WIDTH_PX = 24;
 
 /**
  * The floor, in px, each "fill" or "hug" track of this table keeps while the
- * table has room for it; a drag leaves the other tracks at least this much. A
- * nested table's tracks have none: its host cell owns the space and they
- * genuinely share whatever the cell has.
+ * table has room for it. A nested table's tracks have none: its host cell owns
+ * the space and they genuinely share whatever the cell has.
  */
 export function trackFloorPx(table: HTMLElement, type: "row" | "column"): number {
   if (isNestedTable(table)) return 0;

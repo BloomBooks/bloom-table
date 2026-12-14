@@ -73,20 +73,23 @@ const MIN_DRAGGED_COLUMN_WIDTH_PX = 50;
 // floor, so tables that nobody drags lay out as they always have.
 const MIN_NESTED_DRAG_TRACK_PX = 5;
 
-/** The smallest size, in px, a drag may give the track it moves. */
-function draggedTrackMinimum(table: HTMLElement, type: "row" | "column"): number {
-  if (isNestedTable(table)) return MIN_NESTED_DRAG_TRACK_PX;
-  return type === "column" ? MIN_DRAGGED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
-}
-
 /**
- * The size, in px, a drag leaves each later "fill" or "hug" track: the floor
- * the renderer gives it, or, in a nested table, whose renderer floor is 0,
- * MIN_NESTED_DRAG_TRACK_PX, so that a drag cannot make a track vanish.
+ * The sizes, in px, a drag on this axis keeps to: `dragged`, the smallest it may
+ * make the track it moves, and `others`, what it leaves each later "fill" or
+ * "hug" track (the floor the renderer gives such a track in a top-level table).
+ * In a nested table both are MIN_NESTED_DRAG_TRACK_PX.
  */
-function dragFloorPx(table: HTMLElement, type: "row" | "column"): number {
-  if (isNestedTable(table)) return MIN_NESTED_DRAG_TRACK_PX;
-  return trackFloorPx(table, type);
+function dragMinimums(
+  table: HTMLElement,
+  type: "row" | "column",
+): { dragged: number; others: number } {
+  if (isNestedTable(table)) {
+    return { dragged: MIN_NESTED_DRAG_TRACK_PX, others: MIN_NESTED_DRAG_TRACK_PX };
+  }
+  return {
+    dragged: type === "column" ? MIN_DRAGGED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX,
+    others: trackFloorPx(table, type),
+  };
 }
 
 interface ResizeInfo {
@@ -105,7 +108,7 @@ interface ResizeInfo {
  * only take space from what lies after it: from where the track starts to the
  * table's far edge, less the gaps after it, the stored size of each later fixed
  * track, and the floor each later "fill" or "hug" track keeps (see
- * dragFloorPx). Taking more would push the tracks past
+ * dragMinimums). Taking more would push the tracks past
  * the table's outline, or shrink a track before the line, moving a line the
  * drag never grabbed. So a track ending on the outline cannot grow at all.
  *
@@ -129,7 +132,7 @@ function growthLimit(
   const style = getComputedStyle(table);
   // The gap as laid out, which includes one set only through --gap.
   const gap = parseFloat(type === "column" ? style.columnGap : style.rowGap) || 0;
-  const floor = dragFloorPx(table, type);
+  const floor = dragMinimums(table, type).others;
   const start = end - size * scale;
   const farEdge = type === "column" ? rect.right : rect.bottom;
   let space = (farEdge - start) / scale - gap * (sizes.length - 1 - index);
@@ -412,7 +415,7 @@ export class DragToResize {
         // A drag never moves a track the opposite way from the pointer: one
         // already smaller than the minimum is not widened by narrowing it, and
         // one already past the limit may shrink, but not grow.
-        minimum: Math.min(draggedTrackMinimum(resizeInfo.table, resizeInfo.type), baseSize),
+        minimum: Math.min(dragMinimums(resizeInfo.table, resizeInfo.type).dragged, baseSize),
         limit: limitIsAhead ? limit : baseSize,
         fillsAtLimit:
           limitIsAhead && snapsToFill(resizeInfo.table, resizeInfo.type, resizeInfo.index),
