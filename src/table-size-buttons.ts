@@ -1733,30 +1733,34 @@ function buildTableSection(ctx: MenuCtx): HTMLElement[] {
   els.push(makeMenuItem(uiString("TableMenu.CutTable"), menuCutTable, undefined, false, kCutIconSvg));
   els.push(makeDivider());
   els.push(makeMenuItem(uiString("TableMenu.DeleteTable"), menuDeleteTable, undefined, false, kTrashIconSvg));
-  if (table) {
-    els.push(makeDivider());
-    els.push(makeMenuHeader(uiString("ShrinkLimit.Heading")));
-    els.push(buildShrinkLimitControl(table));
-  }
+  if (table) els.push(...buildShrinkLimitSection(table));
   return els;
 }
 
 // The experimental choice of how wide a Shrink column may get beside an Expand
-// column (ShrinkLimit in table-model.ts), one toggle per choice.
-function buildShrinkLimitControl(table: HTMLElement): HTMLElement {
-  const choices: Array<{ limit: ShrinkLimit; name: TableUiStringId; tooltip: TableUiStringId }> = [
-    { limit: "content", name: "ShrinkLimit.Content", tooltip: "ShrinkLimit.Content.Tooltip" },
-    { limit: "even-share", name: "ShrinkLimit.EvenShare", tooltip: "ShrinkLimit.EvenShare.Tooltip" },
-    { limit: "half-share", name: "ShrinkLimit.HalfShare", tooltip: "ShrinkLimit.HalfShare.Tooltip" },
-    {
-      limit: "longest-word",
-      name: "ShrinkLimit.LongestWord",
-      tooltip: "ShrinkLimit.LongestWord.Tooltip",
-    },
-  ];
-  const toggles = choices.map(({ limit, name, tooltip }) => {
-    const toggle = makeTextToggle(uiString(name), uiString(tooltip), false, () => {
-      setShrinkLimit(table, limit);
+// column (ShrinkLimit in table-model.ts), one toggle per choice. It is for the
+// development team to try, so its English is not offered to hosts for
+// translation (it is not in tableUiStrings), and data-untranslated marks it for
+// the test that checks every other string is.
+const kShrinkLimitChoices: Array<{ limit: ShrinkLimit; name: string; tooltip: string }> = [
+  {
+    limit: "content",
+    name: "One line",
+    tooltip: "As wide as the text on one line, even if that leaves the Expand column almost no room",
+  },
+  { limit: "even-share", name: "Equal", tooltip: "No wider than an Expand column; longer text wraps" },
+  { limit: "half-share", name: "Half", tooltip: "No wider than half an Expand column; longer text wraps" },
+  { limit: "longest-word", name: "Word", tooltip: "As narrow as the longest word" },
+];
+
+function buildShrinkLimitSection(table: HTMLElement): HTMLElement[] {
+  const toggles = kShrinkLimitChoices.map(({ limit, name, tooltip }) => {
+    const toggle = makeTextToggle(name, tooltip, false, () => {
+      tableHistoryManager.addHistoryEntry(
+        table,
+        { label: "Set Shrink Limit", detail: limit },
+        () => setShrinkLimit(table, limit),
+      );
       render(table);
       showChosen();
     });
@@ -1768,7 +1772,13 @@ function buildShrinkLimitControl(table: HTMLElement): HTMLElement {
     toggles.forEach((toggle) => setToggleActive(toggle, toggle.dataset.shrinkLimitChoice === current));
   };
   showChosen();
-  return makeControlRow(uiString("ShrinkLimit.Label"), toggles);
+  const section = [
+    makeDivider(),
+    makeMenuHeader("Experiment"),
+    makeControlRow("Width of Shrink columns beside Expand columns", toggles),
+  ];
+  section.forEach((el) => el.setAttribute("data-untranslated", "experiment"));
+  return section;
 }
 
 const sectionBuilders: Record<SectionName, (ctx: MenuCtx) => HTMLElement[]> = {

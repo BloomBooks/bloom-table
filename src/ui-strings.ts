@@ -54,21 +54,6 @@ export const tableUiStrings = {
   "TableMenu.CutTable": "Cut Table",
   "TableMenu.DeleteTable": "Delete Table",
 
-  // The experimental choice at the foot of the Table menu: how wide a Shrink
-  // column may get beside an Expand column (ShrinkLimit in table-model.ts). Each
-  // button's tooltip says what its choice does.
-  "ShrinkLimit.Heading": "Experiment",
-  "ShrinkLimit.Label": "Width of Shrink columns beside Expand columns",
-  "ShrinkLimit.Content": "One line",
-  "ShrinkLimit.Content.Tooltip":
-    "As wide as the text on one line, even if that leaves the Expand column almost no room",
-  "ShrinkLimit.EvenShare": "Equal",
-  "ShrinkLimit.EvenShare.Tooltip": "No wider than an Expand column; longer text wraps",
-  "ShrinkLimit.HalfShare": "Half",
-  "ShrinkLimit.HalfShare.Tooltip": "No wider than half an Expand column; longer text wraps",
-  "ShrinkLimit.LongestWord": "Word",
-  "ShrinkLimit.LongestWord.Tooltip": "As narrow as the longest word",
-
   // Cell menu
   "CellMenu.Heading": "Table Cell",
   "CellMenu.MergeRight": "Merge with cell to the right",

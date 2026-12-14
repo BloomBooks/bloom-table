@@ -392,6 +392,13 @@ describe("pill menus", () => {
     expect(table.hasAttribute("data-shrink-limit")).toBe(false);
     expect(table.style.gridTemplateColumns).not.toContain("fit-content");
     expect(pressed()).toEqual(["content"]);
+
+    // Each choice is one undo step, which restores the previous choice and its layout.
+    expect(tableHistoryManager.undo(table)).toBe(true);
+    expect(table.getAttribute("data-shrink-limit")).toBe("even-share");
+    expect(table.style.gridTemplateColumns).toContain("fit-content(calc(100% / 2))");
+    expect(tableHistoryManager.undo(table)).toBe(true);
+    expect(table.hasAttribute("data-shrink-limit")).toBe(false);
   });
 });
 
