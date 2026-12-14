@@ -611,6 +611,126 @@ describe("drag to resize", () => {
     detachTable(outer);
   });
 
+  // An outer table of two 100px columns and one row, whose first cell is a
+  // 100x100 box at 100..200 x 100..200 holding a nested table of two tracks along
+  // `type`: two rows stacked, or two columns side by side. The first track is
+  // drawn `firstSize` px and the second takes the rest of the cell. Returns the
+  // content of the first track's cell, whose bottom (row) or right (column) edge
+  // is the line between the two tracks.
+  function layOutNestedPair(
+    type: "row" | "column",
+    sizes: string,
+    firstSize: number,
+  ): { outer: HTMLElement; inner: HTMLElement; firstChild: HTMLElement } {
+    const columns = type === "column" ? sizes : "fill";
+    const rows = type === "row" ? sizes : "fill";
+    document.body.innerHTML = `
+      <div class="bloom-table" id="outer" data-column-widths="100px,100px" data-row-heights="hug">
+        <div class="bloom-cell" id="host" data-content-type="table">
+          <div class="bloom-table" id="inner" data-column-widths="${columns}" data-row-heights="${rows}">
+            <div class="bloom-cell" id="first"><div contenteditable>a</div></div>
+            <div class="bloom-cell" id="second"><div contenteditable>b</div></div>
+          </div>
+        </div>
+        <div class="bloom-cell"><div contenteditable>2</div></div>
+      </div>`;
+    const outer = document.getElementById("outer")!;
+    const inner = document.getElementById("inner")!;
+    attachTable(outer);
+    stubRect(outer, 100, 100, 400, 200);
+    stubRect(document.getElementById("host")!, 100, 100, 200, 200);
+    stubRect(inner, 100, 100, 200, 200);
+    const first = document.getElementById("first")!;
+    const second = document.getElementById("second")!;
+    const firstChild = first.firstElementChild as HTMLElement;
+    const split = 100 + firstSize;
+    if (type === "row") {
+      for (const el of [first, firstChild]) stubRect(el, 100, 100, 200, split);
+      for (const el of [second, second.firstElementChild as HTMLElement])
+        stubRect(el, 100, split, 200, 200);
+    } else {
+      for (const el of [first, firstChild]) stubRect(el, 100, 100, split, 200);
+      for (const el of [second, second.firstElementChild as HTMLElement])
+        stubRect(el, split, 100, 200, 200);
+    }
+    return { outer, inner, firstChild };
+  }
+
+  // The stored size of a nested table's first track along `type`, in px.
+  function firstTrackPx(inner: HTMLElement, type: "row" | "column"): number {
+    const size = (type === "row" ? rowHeights(inner) : columnWidths(inner))[0];
+    if (size.endsWith("mm")) return parseFloat(size) / (25.4 / 96);
+    if (size.endsWith("px")) return parseFloat(size);
+    throw new Error(`expected a fixed size after the drag, got "${size}"`);
+  }
+
+  // A press just inside the line at `line` (a y for a row, an x for a column)
+  // that ends the first track, and a pointer move along the axis to `to`.
+  function pressLine(type: "row" | "column", line: number, el: HTMLElement) {
+    if (type === "row") mouseDownAt(el, 150, line - 2);
+    else mouseDownAt(el, line - 2, 150);
+  }
+  function moveAlong(type: "row" | "column", to: number) {
+    if (type === "row") moveDocument(150, to);
+    else moveDocument(to, 150);
+  }
+
+  it.each(["row", "column"] as const)(
+    "leaves a nested table's later %s 5px when a line is dragged toward it",
+    (type) => {
+      const { outer, inner, firstChild } = layOutNestedPair(type, "fill,fill", 50);
+
+      pressLine(type, 150, firstChild);
+      moveAlong(type, 600); // far past the end of the 100px cell
+      mouseUp();
+
+      // The second track keeps 5px of the cell's 100.
+      expect(firstTrackPx(inner, type)).toBeCloseTo(95, 0);
+      expect(outer.getAttribute("data-column-widths")).toBe("100px,100px");
+      expect(outer.getAttribute("data-row-heights")).toBe("hug");
+
+      detachTable(outer);
+    },
+  );
+
+  it.each(["row", "column"] as const)(
+    "lets a drag make a nested table's %s as small as 5px, and no smaller",
+    (type) => {
+      const { outer, inner, firstChild } = layOutNestedPair(type, "fill,fill", 50);
+
+      pressLine(type, 150, firstChild);
+      moveAlong(type, 0); // far past the start of the cell
+      mouseUp();
+
+      // A top-level table would stop at 50px for a column or 20px for a row.
+      expect(firstTrackPx(inner, type)).toBeCloseTo(5, 0);
+
+      detachTable(outer);
+    },
+  );
+
+  it.each(["row", "column"] as const)(
+    "lets a nested %s line that lies on the outline, because the track after it is 0px, be dragged back",
+    (type) => {
+      // The first track fills the whole cell and the second is drawn 0px, so the
+      // line between them lies on the nested table's outline, at 200.
+      const { outer, inner, firstChild } = layOutNestedPair(type, "100px,fill", 100);
+      expect(firstTrackPx(inner, type)).toBe(100);
+
+      pressLine(type, 200, firstChild);
+      moveAlong(type, 148);
+      mouseUp();
+
+      // The nested table's first track shrank by the 50px the pointer moved; the
+      // outer table, which owns the outline, is untouched.
+      expect(firstTrackPx(inner, type)).toBeCloseTo(50, 0);
+      expect(outer.getAttribute("data-column-widths")).toBe("100px,100px");
+      expect(outer.getAttribute("data-row-heights")).toBe("hug");
+
+      detachTable(outer);
+    },
+  );
+
   it("ends an in-flight drag when the table is detached", () => {
     const table = makeTable("100px,hug", "hug,hug");
     const cells = layOutGrid(table);

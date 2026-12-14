@@ -3,6 +3,7 @@ import { setColumnWidth, getTableCells, getTableInfo, getRowAndColumn } from "./
 import {
   fixedSizeInPixels,
   isFlexibleSize,
+  isNestedTable,
   MIN_ROW_HEIGHT_PX,
   render,
   trackFloorPx,
@@ -65,6 +66,28 @@ const IDLE_DRAG_STATE: DragState = {
 
 // The smallest a drag makes a column, narrower than a "fill" column's floor.
 const MIN_DRAGGED_COLUMN_WIDTH_PX = 50;
+// The smallest a drag makes, or leaves, any row or column of a nested table.
+// A nested table usually has little room, so it gets far less than a top-level
+// table; this is just enough that the track stays visible and its line can be
+// grabbed. It limits drags only: the renderer gives a nested table's tracks no
+// floor, so tables that nobody drags lay out as they always have.
+const MIN_NESTED_DRAG_TRACK_PX = 5;
+
+/** The smallest size, in px, a drag may give the track it moves. */
+function draggedTrackMinimum(table: HTMLElement, type: "row" | "column"): number {
+  if (isNestedTable(table)) return MIN_NESTED_DRAG_TRACK_PX;
+  return type === "column" ? MIN_DRAGGED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX;
+}
+
+/**
+ * The size, in px, a drag leaves each later "fill" or "hug" track: the floor
+ * the renderer gives it, or, in a nested table, whose renderer floor is 0,
+ * MIN_NESTED_DRAG_TRACK_PX, so that a drag cannot make a track vanish.
+ */
+function dragFloorPx(table: HTMLElement, type: "row" | "column"): number {
+  if (isNestedTable(table)) return MIN_NESTED_DRAG_TRACK_PX;
+  return trackFloorPx(table, type);
+}
 
 interface ResizeInfo {
   type: "row" | "column";
@@ -82,7 +105,7 @@ interface ResizeInfo {
  * only take space from what lies after it: from where the track starts to the
  * table's far edge, less the gaps after it, the stored size of each later fixed
  * track, and the floor each later "fill" or "hug" track keeps (see
- * trackFloorPx). Taking more would push the tracks past
+ * dragFloorPx). Taking more would push the tracks past
  * the table's outline, or shrink a track before the line, moving a line the
  * drag never grabbed. So a track ending on the outline cannot grow at all.
  *
@@ -106,7 +129,7 @@ function growthLimit(
   const style = getComputedStyle(table);
   // The gap as laid out, which includes one set only through --gap.
   const gap = parseFloat(type === "column" ? style.columnGap : style.rowGap) || 0;
-  const floor = trackFloorPx(table, type);
+  const floor = dragFloorPx(table, type);
   const start = end - size * scale;
   const farEdge = type === "column" ? rect.right : rect.bottom;
   let space = (farEdge - start) / scale - gap * (sizes.length - 1 - index);
@@ -389,10 +412,7 @@ export class DragToResize {
         // A drag never moves a track the opposite way from the pointer: one
         // already smaller than the minimum is not widened by narrowing it, and
         // one already past the limit may shrink, but not grow.
-        minimum: Math.min(
-          resizeInfo.type === "column" ? MIN_DRAGGED_COLUMN_WIDTH_PX : MIN_ROW_HEIGHT_PX,
-          baseSize,
-        ),
+        minimum: Math.min(draggedTrackMinimum(resizeInfo.table, resizeInfo.type), baseSize),
         limit: limitIsAhead ? limit : baseSize,
         fillsAtLimit:
           limitIsAhead && snapsToFill(resizeInfo.table, resizeInfo.type, resizeInfo.index),
@@ -634,7 +654,10 @@ export class DragToResize {
    * A nested table fills its host cell, so an edge on the nested table's own
    * outline lies on the host cell's edge on the same side: the two are one line.
    * Only the table holding the cell can move that line (the nested table always
-   * fills the cell), so the edge is asked of the host cell in turn.
+   * fills the cell), so the edge is asked of the host cell in turn. That applies
+   * only to the edge of the nested table's last row or column: an earlier line
+   * that lies on the outline because the tracks after it are 0px wide or high is
+   * still the nested table's, so dragging it brings those tracks back.
    */
   private resizeInfoForEdge(cell: HTMLElement, side: "bottom" | "right"): ResizeInfo | null {
     const table = cell.closest<HTMLElement>(".bloom-table");
@@ -642,17 +665,6 @@ export class DragToResize {
       throw new Error("resizeInfoForEdge: Could not find parent table.");
     }
     const rect = cell.getBoundingClientRect();
-    const hostCell = hostCellOf(table);
-    if (hostCell) {
-      const tableRect = table.getBoundingClientRect();
-      const outlineTolerance = 1; // sub-pixel layout and rounding
-      const onOutline =
-        side === "bottom"
-          ? rect.bottom >= tableRect.bottom - outlineTolerance
-          : rect.right >= tableRect.right - outlineTolerance;
-      if (onOutline) return this.resizeInfoForEdge(hostCell, side);
-    }
-
     // A merged cell's rect covers several tracks, so its visible right/bottom
     // edge belongs to the last track it covers, not the one it starts in.
     const { row: startRow, column: startColumn } = getRowAndColumn(table, cell);
@@ -662,6 +674,18 @@ export class DragToResize {
     // Sizes are stored on the table, not on individual cells. A row the table
     // stores no height for hugs its content.
     const sizes = trackSizes(table, type);
+
+    const hostCell = hostCellOf(table);
+    if (hostCell && index >= sizes.length - 1) {
+      const tableRect = table.getBoundingClientRect();
+      const outlineTolerance = 1; // sub-pixel layout and rounding
+      const onOutline =
+        side === "bottom"
+          ? rect.bottom >= tableRect.bottom - outlineTolerance
+          : rect.right >= tableRect.right - outlineTolerance;
+      if (onOutline) return this.resizeInfoForEdge(hostCell, side);
+    }
+
     if (type === "column" && index >= sizes.length) return null;
     return {
       type,
