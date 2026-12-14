@@ -192,7 +192,9 @@ describe("the host's translations", () => {
     // Everything the library looks up is a catalog id.
     const notInCatalog = [...idsSeen].filter((id) => !(id in tableUiStrings));
     expect(notInCatalog).toEqual([]);
-  });
+    // It opens every menu and border tab, which takes about 2.4s on its own, so
+    // in a full parallel run on a busy machine it can run past vitest's 5s default.
+  }, 20000);
 
   it("relabel the Paint format badge that is already showing", async () => {
     const { cells } = makeTable();
