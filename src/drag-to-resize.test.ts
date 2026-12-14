@@ -663,15 +663,15 @@ describe("drag to resize", () => {
   }
 
   it.each([
-    // Toward the second track: it keeps 5px of the cell's 100.
-    ["row", 600, 95],
-    ["column", 600, 95],
-    // Toward the cell's start: a top-level table would stop at 50px for a column
-    // or 20px for a row.
-    ["row", 0, 5],
-    ["column", 0, 5],
+    // Toward the second track: it keeps 12px of the cell's 100.
+    ["row", 600, 88],
+    ["column", 600, 88],
+    // Toward the cell's start: the dragged track keeps 12px too. A top-level
+    // table would stop at 20px for a row or 50px for a column.
+    ["row", 0, 12],
+    ["column", 0, 12],
   ] as const)(
-    "keeps a nested table's %s line 5px from either neighbouring line when dragged to %i",
+    "keeps a nested table's %s line 12px from either neighbouring line when dragged to %i",
     (type, to, expected) => {
       const { outer, inner, firstChild, at } = layOutNestedPair(type, "fill,fill", 50);
 

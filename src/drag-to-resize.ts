@@ -68,10 +68,12 @@ const IDLE_DRAG_STATE: DragState = {
 const MIN_DRAGGED_COLUMN_WIDTH_PX = 50;
 // The smallest a drag makes, or leaves, any row or column of a nested table.
 // A nested table usually has little room, so it gets far less than a top-level
-// table; this is just enough that the track stays visible and its line can be
-// grabbed. It limits drags only: the renderer gives a nested table's tracks no
-// floor, so tables that nobody drags lay out as they always have.
-const MIN_NESTED_DRAG_TRACK_PX = 5;
+// table. This is enough that the track stays visible and its line can be
+// grabbed, while the 5px band where a press grabs that line still covers less
+// than half of the track's cells, so a double-click in one can enter the
+// nested table. It limits drags only: the renderer gives a nested table's
+// tracks no floor, so tables that nobody drags lay out as they always have.
+const MIN_NESTED_DRAG_TRACK_PX = 12;
 
 /**
  * The sizes, in px, a drag on this axis keeps to: `dragged`, the smallest it may
