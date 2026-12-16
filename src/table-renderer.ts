@@ -9,7 +9,9 @@ import {
   getGapY,
   getColumnWidths,
   getRowHeights,
+  getShrinkLimit,
   type BorderSpec,
+  type ShrinkLimit,
 } from "./table-model";
 import { EDGE_DEFAULT } from "./defaults";
 import type { HEdgeEntry, VEdgeEntry } from "./table-model";
@@ -139,11 +141,19 @@ function formatPixels(px: number): string {
  *
  * A nested table is pinned to its host cell, which owns the space. It shares
  * the cell out by the same rules, but its floor is 0 (see trackFloorPx).
+ *
+ * `shrinkLimit` (see ShrinkLimit in table-model.ts) caps how wide a "hug" track
+ * may grow, but only while some track is "fill": a hug track's max-content is
+ * met before any 1fr track gets space, so without a cap a hug track holding a
+ * paragraph takes the table and leaves the fill tracks their floors. With no
+ * fill track there is nothing to protect, and a cap would only wrap the text
+ * beside empty space.
  */
 function buildTrackTemplate(
   sizes: string[],
   floors: { flexible: number; fixed: number },
   gap: string | null,
+  shrinkLimit: ShrinkLimit = "content",
 ): string {
   const fixed = sizes.map(fixedSizeInPixels);
   const totalFixed = fixed.reduce<number>((sum, px) => sum + (px ?? 0), 0);
@@ -162,10 +172,11 @@ function buildTrackTemplate(
   const floorOfTrack = (px: number) => Math.min(px, floors.fixed);
   const totalFloors = fixed.reduce<number>((sum, px) => sum + (px ? floorOfTrack(px) : 0), 0);
   const totalAbove = totalFixed - totalFloors;
+  const hugRule = cappedHugRule(sizes, shrinkLimit, space, totalFixed, minimum);
   return sizes
     .map((size, index) => {
       const px = fixed[index];
-      if (px === null) return makeSizeRule(size, minimum);
+      if (px === null) return hugRule && size.trim() === "hug" ? hugRule : makeSizeRule(size, minimum);
       // Only zero-sized fixed tracks: nothing to share out.
       if (totalFixed <= 0) return size.trim();
       const floor = floorOfTrack(px);
@@ -188,6 +199,45 @@ function buildTrackTemplate(
       return `minmax(min(${size.trim()},${share}),${size.trim()})`;
     })
     .join(" ");
+}
+
+/** How many of `sizes` are "fill", or "hug". */
+function countOf(sizes: string[], kind: "fill" | "hug"): number {
+  return sizes.filter((s) => (s || "").trim() === kind).length;
+}
+
+/**
+ * The rule for every "hug" track under `shrinkLimit`, or null when hug tracks
+ * keep the ordinary rule (makeSizeRule): the limit is "content", or no track is
+ * "fill". The space the fill and hug tracks divide is the table less the gaps
+ * and less the fixed tracks at their own sizes.
+ *
+ * fit-content(<cap>) is max-content until that passes the cap, and then the cap.
+ * Its minimum is the cells' own minimum, which for a text cell is its longest
+ * word, so one long word (a URL) would push the grid past the table.
+ * bloom-table.css therefore gives every cell of a table with data-shrink-limit
+ * min-width 0, which only this rule's tracks use, since every other rule here
+ * names its minimum: the column can then give way, and a word longer than the
+ * column overflows its own cell, as it does under the ordinary rule. The grid
+ * still gives the column its capped width before any fill track gets space, so
+ * in a table with room it is never narrower than that.
+ */
+function cappedHugRule(
+  sizes: string[],
+  shrinkLimit: ShrinkLimit,
+  space: string,
+  totalFixed: number,
+  minimum: string,
+): string | null {
+  if (shrinkLimit === "content") return null;
+  const fillCount = countOf(sizes, "fill");
+  if (fillCount === 0) return null;
+  if (shrinkLimit === "longest-word") return `minmax(${minimum},min-content)`;
+  const hugCount = countOf(sizes, "hug");
+  const shared = totalFixed > 0 ? `max(0px,${space} - ${formatPixels(totalFixed)}px)` : space;
+  // Half of a fill track's width: each fill track counts twice and each hug track once.
+  const parts = shrinkLimit === "even-share" ? fillCount + hugCount : 2 * fillCount + hugCount;
+  return `fit-content(calc(${shared} / ${parts}))`;
 }
 
 function getCells(table: HTMLElement): HTMLElement[] {
@@ -311,7 +361,9 @@ export function buildRenderModel(table: HTMLElement): RenderModel {
     columnWidths,
     { flexible: trackFloorPx(table, "column"), fixed: fixedTrackFloorPx(table, "column") },
     firstGap(getGapX(table)),
+    getShrinkLimit(table),
   );
+  // Rows keep the ordinary rule: a row's text is as tall whatever cap it has.
   const templateRows = buildTrackTemplate(
     rowHeights,
     { flexible: trackFloorPx(table, "row"), fixed: fixedTrackFloorPx(table, "row") },

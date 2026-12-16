@@ -81,6 +81,9 @@ function englishThatEscaped(where: string): string[] {
     const tag = el.tagName.toLowerCase();
     if (tag === "svg" || tag === "style" || tag === "script") return;
     if (el.classList.contains("bloom-table")) return;
+    // The Table menu's experimental row is for the development team and is
+    // deliberately not translated (buildShrinkLimitSection).
+    if (el.getAttribute("data-untranslated") === "experiment") return;
     for (const attribute of ["title", "aria-label", "alt", "placeholder"]) {
       const value = el.getAttribute(attribute);
       if (value && escaped(value))

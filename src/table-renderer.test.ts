@@ -1270,3 +1270,81 @@ describe("table-renderer", () => {
     });
   });
 });
+// data-shrink-limit caps a Shrink ("hug") column beside an Expand ("fill") column
+// (BL-17485). tests/e2e/shrink-limit.spec.ts checks the widths these rules give in
+// a browser; these check which rule each table gets.
+describe("data-shrink-limit", () => {
+  const floor = "min(60px,calc(100% / 2))";
+
+  function twoColumns(widths: string, limit?: string): HTMLElement {
+    const table = makeTable();
+    table.setAttribute("data-column-widths", widths);
+    table.setAttribute("data-row-heights", "fill");
+    if (limit) table.setAttribute("data-shrink-limit", limit);
+    addCell(table);
+    addCell(table);
+    return table;
+  }
+
+  it("leaves a Shrink column its one-line width without the attribute, or with an unknown value", () => {
+    for (const limit of [undefined, "content", "nonsense"]) {
+      expect(buildRenderModel(twoColumns("fill,hug", limit)).templateColumns).toBe(
+        `minmax(${floor},1fr) minmax(${floor},max-content)`,
+      );
+    }
+  });
+
+  it("caps a Shrink column at an even share of the space under even-share", () => {
+    expect(buildRenderModel(twoColumns("fill,hug", "even-share")).templateColumns).toBe(
+      `minmax(${floor},1fr) fit-content(calc(100% / 2))`,
+    );
+  });
+
+  it("caps a Shrink column at half of each Expand column under half-share", () => {
+    expect(buildRenderModel(twoColumns("fill,hug", "half-share")).templateColumns).toBe(
+      `minmax(${floor},1fr) fit-content(calc(100% / 3))`,
+    );
+    const table = makeTable();
+    table.setAttribute("data-column-widths", "fill,fill,hug");
+    table.setAttribute("data-row-heights", "fill");
+    table.setAttribute("data-shrink-limit", "half-share");
+    expect(buildRenderModel(table).templateColumns).toBe(
+      "minmax(min(60px,calc(100% / 3)),1fr) minmax(min(60px,calc(100% / 3)),1fr) fit-content(calc(100% / 5))",
+    );
+  });
+
+  it("narrows a Shrink column to its longest word, above its floor, under longest-word", () => {
+    expect(buildRenderModel(twoColumns("fill,hug", "longest-word")).templateColumns).toBe(
+      `minmax(${floor},1fr) minmax(${floor},min-content)`,
+    );
+  });
+
+  it("divides only what the gaps and the fixed columns leave", () => {
+    const table = makeTable();
+    table.setAttribute("data-column-widths", "40px,fill,hug");
+    table.setAttribute("data-row-heights", "fill");
+    table.setAttribute("data-gap-x", "4px");
+    table.setAttribute("data-shrink-limit", "even-share");
+    const columns = buildRenderModel(table).templateColumns.split(" fit-content(");
+    expect(columns[1]).toBe("calc(max(0px,(100% - 2 * 4px) - 40px) / 2))");
+  });
+
+  it("changes nothing in a table with no Expand column", () => {
+    for (const limit of ["even-share", "half-share", "longest-word"]) {
+      const table = twoColumns("hug,hug", limit);
+      expect(buildRenderModel(table).templateColumns).toBe(
+        `minmax(${floor},max-content) minmax(${floor},max-content)`,
+      );
+    }
+  });
+
+  it("leaves rows alone", () => {
+    const table = twoColumns("fill,hug", "even-share");
+    table.setAttribute("data-row-heights", "fill,hug");
+    addCell(table);
+    addCell(table);
+    expect(buildRenderModel(table).templateRows).toBe(
+      "minmax(min(20px,calc(100% / 2)),1fr) minmax(min(20px,calc(100% / 2)),max-content)",
+    );
+  });
+});
