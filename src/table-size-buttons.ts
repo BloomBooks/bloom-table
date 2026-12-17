@@ -2619,9 +2619,14 @@ function applyAnchorPositioning(table: HTMLElement) {
     // b is in viewport coordinates, which is what anchor() resolves to for a
     // fixed element.
     if (side === "top") {
-      // Above the column, centered on its horizontal midline.
+      // Above the column, centered on its horizontal midline. The pill is drawn
+      // upward from this point, so it never comes closer to the window's top than
+      // its own height: with no room above the table (a host page with no top
+      // margin), it overlaps the table's top edge instead of being cut off. A
+      // hidden cluster measures 0, so fall back to the pill's usual height.
       const top = b ? `max(anchor(top), ${b.minT}px)` : "anchor(top)";
-      (el.style as any).top = `calc(${top} - ${gap}px)`;
+      const height = colCluster?.getBoundingClientRect().height || 20;
+      (el.style as any).top = `max(calc(${top} - ${gap}px), ${height}px)`;
       const center = `anchor(${c} center)`;
       (el.style as any).left = b ? `clamp(${b.minL}px, ${center}, ${b.maxR}px)` : center;
       el.style.transform = "translate(-50%, -100%)";
