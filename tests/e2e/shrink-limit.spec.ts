@@ -68,6 +68,34 @@ test("longest-word narrows a Shrink column to its longest word, even when its te
   expect(w["long-in-hug"][1], "The paragraph's column should be one word wide.").toBeLessThan(120);
 });
 
+test("longest-word fits the longest word even when the host lets lines break inside words", async ({
+  page,
+}) => {
+  const w = await widthsUnder(page, "longest-word");
+  const linesOfLongestWord = await page
+    .locator("#longest-word")
+    .evaluate((word) => word.getClientRects().length);
+  expect(linesOfLongestWord, "The longest word should be on one line.").toBe(1);
+  expect(
+    w["host-breaks-anywhere"][1],
+    "The column should be one word wide, not as wide as the text.",
+  ).toBeLessThan(200);
+});
+
+test("longest-word breaks a word wider than its column in a table that is only being read", async ({
+  page,
+}) => {
+  await widthsUnder(page, "longest-word");
+  const { textWidth, cellWidth } = await page
+    .locator("#read-only-long-word > .bloom-cell")
+    .nth(1)
+    .evaluate((cell) => ({
+      textWidth: cell.firstElementChild!.getBoundingClientRect().width,
+      cellWidth: cell.getBoundingClientRect().width,
+    }));
+  expect(textWidth, "The text should stay inside its cell.").toBeLessThanOrEqual(cellWidth);
+});
+
 test("longest-word keeps an empty Shrink column at its floor", async ({ page }) => {
   const w = await widthsUnder(page, "longest-word");
   expect(w["empty-hug"][1], "An empty Shrink column should keep the 60px floor.").toBeGreaterThanOrEqual(60);
