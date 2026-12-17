@@ -47,6 +47,14 @@
   min-width: 0;
 }
 
+/* Bloom sets overflow-wrap: anywhere on its text boxes, which makes min-content
+   (the longest-word limit's column width) about one letter wide. break-word still
+   breaks a word wider than the column, but does not count those breaks in
+   min-content. It is !important because the host's rule may be more specific. */
+.bloom-table[data-shrink-limit="longest-word"] > .bloom-cell * {
+  overflow-wrap: break-word !important;
+}
+
 /* A skipped cell is one that is logically "covered" by
    a previous cell's row or column span. We hide it
    completely so the CSS grid layout ignores it. */

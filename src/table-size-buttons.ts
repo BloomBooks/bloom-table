@@ -1746,7 +1746,7 @@ const kShrinkLimitChoices: Array<{ limit: ShrinkLimit; name: string; tooltip: st
   {
     limit: "content",
     name: "One line",
-    tooltip: "As wide as the text on one line, even if that leaves the Expand column almost no room",
+    tooltip: "Shrink to allow the longest paragraph to fit on a single line",
   },
   { limit: "even-share", name: "Equal", tooltip: "No wider than an Expand column; longer text wraps" },
   { limit: "half-share", name: "Half", tooltip: "No wider than half an Expand column; longer text wraps" },
