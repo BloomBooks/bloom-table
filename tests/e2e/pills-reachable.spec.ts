@@ -106,3 +106,46 @@ test.describe("pills beside a row that runs past the page", () => {
     await expect(page.locator('[data-btable-menu="row"]')).toBeVisible();
   });
 });
+
+// The column pill sits above the selected column. A host such as Bloom can show a
+// table whose top edge is the window's top edge (an ebook page has no top
+// margin), and nothing scrolls above the top of a window, so the pill has to be
+// placed inside it.
+test.describe("the column pill of a table at the top of the window", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    await page.goto("/demo/ui-harness.html?fixture=page-edge");
+    await page.waitForSelector("#edge-table");
+  });
+
+  test("is inside the window, and opens its menu", async ({ page }) => {
+    // Move the page, and so the table, up to the window's top edge, as Bloom's
+    // page frame shows a page that has no top margin.
+    await page.evaluate(() => {
+      const pageEl = document.getElementById("edge-page")!;
+      pageEl.style.position = "relative";
+      pageEl.style.top = `${-pageEl.getBoundingClientRect().top}px`;
+    });
+    const tableBox = (await page.locator("#edge-table").boundingBox())!;
+    expect(tableBox.y, "the table should start at the window's top edge").toBe(0);
+
+    await page.locator("#edge-table > .bloom-cell:nth-child(1) [contenteditable]").click();
+    await expectInsideWindow(page, '[data-btable-menu-pill="column"]', "The column pill");
+    await page.locator('[data-btable-menu-pill="column"]').click();
+    await expect(page.locator('[data-btable-menu="column"]')).toBeVisible();
+  });
+
+  test("stays above the column when there is room above the table", async ({ page }) => {
+    const tableTop = (await page.locator("#edge-table").boundingBox())!.y;
+    expect(tableTop, "the harness should leave room above the table for the pill").toBeGreaterThan(30);
+
+    await page.locator("#edge-table > .bloom-cell:nth-child(1) [contenteditable]").click();
+    const pill = page.locator('[data-btable-menu-pill="column"]');
+    await expect(pill).toBeVisible();
+    const box = (await pill.boundingBox())!;
+    expect(
+      box.y + box.height,
+      `the column pill should end above the table's top edge (${Math.round(tableTop)})`,
+    ).toBeLessThanOrEqual(tableTop);
+  });
+});

@@ -2600,8 +2600,11 @@ function applyAnchorPositioning(table: HTMLElement) {
       gap,
     );
   }
+  // Measured here, before any style is written, so that it costs no extra layout;
+  // a hidden cluster measures 0, so fall back to the pill's usual height.
+  const colClusterHeight = colCluster?.getBoundingClientRect().height || 20;
 
-  const anchorTo = (prox: ProximityDiv | null, cells: PillCells, side: "top" | "right") => {
+  const anchorTo =(prox: ProximityDiv | null, cells: PillCells, side: "top" | "right") => {
     if (!prox || !cells) return;
     const el = prox.element;
     el.style.position = "fixed";
@@ -2622,11 +2625,9 @@ function applyAnchorPositioning(table: HTMLElement) {
       // Above the column, centered on its horizontal midline. The pill is drawn
       // upward from this point, so it never comes closer to the window's top than
       // its own height: with no room above the table (a host page with no top
-      // margin), it overlaps the table's top edge instead of being cut off. A
-      // hidden cluster measures 0, so fall back to the pill's usual height.
+      // margin), it overlaps the table's top edge instead of being cut off.
       const top = b ? `max(anchor(top), ${b.minT}px)` : "anchor(top)";
-      const height = colCluster?.getBoundingClientRect().height || 20;
-      (el.style as any).top = `max(calc(${top} - ${gap}px), ${height}px)`;
+      (el.style as any).top = `max(calc(${top} - ${gap}px), ${colClusterHeight}px)`;
       const center = `anchor(${c} center)`;
       (el.style as any).left = b ? `clamp(${b.minL}px, ${center}, ${b.maxR}px)` : center;
       el.style.transform = "translate(-50%, -100%)";
