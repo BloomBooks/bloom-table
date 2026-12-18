@@ -27,6 +27,7 @@ import {
 } from "./structure";
 import { getCurrentContentTypeId } from "./cell-contents";
 import { withClipboardStub } from "./test-support/clipboard-stub";
+import { setClipboardCopyAdjuster } from "./prepare-for-save";
 import type { CellMenuChoice, CellMenuCommand } from "./cell-menu-model";
 
 // happy-dom gives every element a zero rect, so the overlay code needs the
@@ -608,6 +609,33 @@ describe("Copy Table and Cut Table put the SAVE form on the clipboard", () => {
     expect(table.classList.contains("bloom-pointer-near")).toBe(true);
     expect(table.classList.contains("bloom-current-table")).toBe(true);
     expect(cells[0].classList.contains("cell--selected")).toBe(true);
+  });
+
+  // Every text the table menu's Cut Table command wrote.
+  function cutTable(): string[] {
+    return withClipboardStub(() => {
+      click(pill("table"));
+      click(menuItem("Cut Table")!);
+    });
+  }
+
+  afterEach(() => setClipboardCopyAdjuster(undefined));
+
+  it("Cut Table keeps the table when the host's clipboard copy adjuster throws", () => {
+    const { table, cells } = makeTable();
+    focusCell(cells[0]);
+    setClipboardCopyAdjuster(() => {
+      throw new Error("host failed");
+    });
+    expect(cutTable()).toEqual([]);
+    expect(document.body.contains(table)).toBe(true);
+  });
+
+  it("Cut Table removes the table once its copy is on the clipboard", () => {
+    const { table, cells } = makeTable();
+    focusCell(cells[0]);
+    expect(cutTable()).toHaveLength(1);
+    expect(document.body.contains(table)).toBe(false);
   });
 });
 
