@@ -69,6 +69,7 @@ export { setGetLocalizations } from "./host-localization";
 export {
   removeTableEditingArtifacts,
   removeTableEditingMarkup,
+  setClipboardCopyAdjuster,
 } from "./prepare-for-save";
 
 // React control panel (optional; requires the React/MUI peer dependencies).
