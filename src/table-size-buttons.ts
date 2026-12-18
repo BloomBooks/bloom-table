@@ -66,8 +66,11 @@ import {
   getTableBackground,
   getColumnWidths,
   getRowHeights,
+  getShrinkLimit,
+  setShrinkLimit,
   type CellAlign,
   type CellVAlign,
+  type ShrinkLimit,
 } from "./table-model";
 import { representativeBorderColorHex, toHexColor } from "./color-utils";
 import { getCellPerimeterValueMap, getCellPerimeterColors } from "./border-state";
@@ -1730,7 +1733,52 @@ function buildTableSection(ctx: MenuCtx): HTMLElement[] {
   els.push(makeMenuItem(uiString("TableMenu.CutTable"), menuCutTable, undefined, false, kCutIconSvg));
   els.push(makeDivider());
   els.push(makeMenuItem(uiString("TableMenu.DeleteTable"), menuDeleteTable, undefined, false, kTrashIconSvg));
+  if (table) els.push(...buildShrinkLimitSection(table));
   return els;
+}
+
+// The experimental choice of how wide a Shrink column may get beside an Expand
+// column (ShrinkLimit in table-model.ts), one toggle per choice. It is for the
+// development team to try, so its English is not offered to hosts for
+// translation (it is not in tableUiStrings), and data-untranslated marks it for
+// the test that checks every other string is.
+const kShrinkLimitChoices: Array<{ limit: ShrinkLimit; name: string; tooltip: string }> = [
+  {
+    limit: "content",
+    name: "One line",
+    tooltip: "Shrink to allow the longest paragraph to fit on a single line",
+  },
+  { limit: "even-share", name: "Equal", tooltip: "No wider than an Expand column; longer text wraps" },
+  { limit: "half-share", name: "Half", tooltip: "No wider than half an Expand column; longer text wraps" },
+  { limit: "longest-word", name: "Word", tooltip: "As narrow as the longest word" },
+];
+
+function buildShrinkLimitSection(table: HTMLElement): HTMLElement[] {
+  const toggles = kShrinkLimitChoices.map(({ limit, name, tooltip }) => {
+    const toggle = makeTextToggle(name, tooltip, false, () => {
+      tableHistoryManager.addHistoryEntry(
+        table,
+        { label: "Set Shrink Limit", detail: limit },
+        () => setShrinkLimit(table, limit),
+      );
+      render(table);
+      showChosen();
+    });
+    toggle.setAttribute("data-shrink-limit-choice", limit);
+    return toggle;
+  });
+  const showChosen = () => {
+    const current = getShrinkLimit(table);
+    toggles.forEach((toggle) => setToggleActive(toggle, toggle.dataset.shrinkLimitChoice === current));
+  };
+  showChosen();
+  const section = [
+    makeDivider(),
+    makeMenuHeader("Experiment"),
+    makeControlRow("Width of Shrink columns beside Expand columns", toggles),
+  ];
+  section.forEach((el) => el.setAttribute("data-untranslated", "experiment"));
+  return section;
 }
 
 const sectionBuilders: Record<SectionName, (ctx: MenuCtx) => HTMLElement[]> = {
@@ -2556,8 +2604,11 @@ function applyAnchorPositioning(table: HTMLElement) {
       gap,
     );
   }
+  // Measured here, before any style is written, so that it costs no extra layout;
+  // a hidden cluster measures 0, so fall back to the pill's usual height.
+  const colClusterHeight = colCluster?.getBoundingClientRect().height || 20;
 
-  const anchorTo = (prox: ProximityDiv | null, cells: PillCells, side: "top" | "right") => {
+  const anchorTo =(prox: ProximityDiv | null, cells: PillCells, side: "top" | "right") => {
     if (!prox || !cells) return;
     const el = prox.element;
     el.style.position = "fixed";
@@ -2575,9 +2626,12 @@ function applyAnchorPositioning(table: HTMLElement) {
     // b is in viewport coordinates, which is what anchor() resolves to for a
     // fixed element.
     if (side === "top") {
-      // Above the column, centered on its horizontal midline.
+      // Above the column, centered on its horizontal midline. The pill is drawn
+      // upward from this point, so it never comes closer to the window's top than
+      // its own height: with no room above the table (a host page with no top
+      // margin), it overlaps the table's top edge instead of being cut off.
       const top = b ? `max(anchor(top), ${b.minT}px)` : "anchor(top)";
-      (el.style as any).top = `calc(${top} - ${gap}px)`;
+      (el.style as any).top = `max(calc(${top} - ${gap}px), ${colClusterHeight}px)`;
       const center = `anchor(${c} center)`;
       (el.style as any).left = b ? `clamp(${b.minL}px, ${center}, ${b.maxR}px)` : center;
       el.style.transform = "translate(-50%, -100%)";

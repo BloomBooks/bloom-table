@@ -1,0 +1,85 @@
+<!-- e2e fixture: tables of one Expand ("fill") column and one Shrink ("hug")
+     column, each 400px wide, for comparing the choices of data-shrink-limit
+     (BL-17485). The spec sets the attribute on every table and measures the
+     columns. #hug-hug has two Shrink columns and no Expand column. #long-word's
+     Shrink column holds one word, a URL, that is wider than the table.
+     #host-breaks-anywhere has the CSS that Bloom puts on its text boxes, which lets
+     a line break inside any word. #read-only-long-word is #long-word as a reader sees it,
+     with no editable text box. Loaded via
+     /demo/ui-harness.html?fixture=shrink-limit -->
+<div style="width: 400px; height: 120px">
+  <div id="short-short" class="bloom-table" data-column-widths="fill,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true">Item</div></div>
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true">Total cost</div></div>
+  </div>
+</div>
+<div style="width: 400px; height: 120px">
+  <div id="long-in-hug" class="bloom-table" data-column-widths="fill,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true">Item</div></div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">
+        The quick brown fox jumps over the lazy dog again and again until the line is far wider
+        than the table.
+      </div>
+    </div>
+  </div>
+</div>
+<div style="width: 400px; height: 120px">
+  <div id="long-long" class="bloom-table" data-column-widths="fill,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">
+        The quick brown fox jumps over the lazy dog again and again until the line is far wider
+        than the table.
+      </div>
+    </div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">
+        The quick brown fox jumps over the lazy dog again and again until the line is far wider
+        than the table.
+      </div>
+    </div>
+  </div>
+</div>
+<div style="width: 400px; height: 120px">
+  <div id="empty-hug" class="bloom-table" data-column-widths="fill,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true">Item</div></div>
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true"></div></div>
+  </div>
+</div>
+<div style="width: 400px; height: 120px">
+  <div id="hug-hug" class="bloom-table" data-column-widths="hug,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true">Item</div></div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">
+        The quick brown fox jumps over the lazy dog again and again until the line is far wider
+        than the table.
+      </div>
+    </div>
+  </div>
+</div>
+<div style="width: 400px; height: 120px">
+  <div id="long-word" class="bloom-table" data-column-widths="fill,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true">Item</div></div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true">https://example.org/a/very/long/path/that/never/breaks/anywhere</div>
+    </div>
+  </div>
+</div>
+<div style="width: 400px; height: 300px">
+  <div id="host-breaks-anywhere" class="bloom-table" data-column-widths="fill,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text"><div contenteditable="true">Item</div></div>
+    <div class="bloom-cell" data-content-type="text">
+      <div contenteditable="true" style="overflow-wrap: anywhere">
+        <p>Ça <span id="longest-word">représentait</span> un serpent boa qui avalait un fauve.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<div style="width: 400px; height: 120px">
+  <div id="read-only-long-word" class="bloom-table" data-column-widths="fill,hug" data-row-heights="fill">
+    <div class="bloom-cell" data-content-type="text"><div>Item</div></div>
+    <div class="bloom-cell" data-content-type="text">
+      <div>https://example.org/a/very/long/path/that/never/breaks/anywhere</div>
+    </div>
+  </div>
+</div>

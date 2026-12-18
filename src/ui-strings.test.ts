@@ -81,6 +81,9 @@ function englishThatEscaped(where: string): string[] {
     const tag = el.tagName.toLowerCase();
     if (tag === "svg" || tag === "style" || tag === "script") return;
     if (el.classList.contains("bloom-table")) return;
+    // The Table menu's experimental row is for the development team and is
+    // deliberately not translated (buildShrinkLimitSection).
+    if (el.getAttribute("data-untranslated") === "experiment") return;
     for (const attribute of ["title", "aria-label", "alt", "placeholder"]) {
       const value = el.getAttribute(attribute);
       if (value && escaped(value))
@@ -192,7 +195,9 @@ describe("the host's translations", () => {
     // Everything the library looks up is a catalog id.
     const notInCatalog = [...idsSeen].filter((id) => !(id in tableUiStrings));
     expect(notInCatalog).toEqual([]);
-  });
+    // It opens every menu and border tab, which takes about 2.4s on its own, so
+    // in a full parallel run on a busy machine it can run past vitest's 5s default.
+  }, 20000);
 
   it("relabel the Paint format badge that is already showing", async () => {
     const { cells } = makeTable();

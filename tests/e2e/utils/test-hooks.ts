@@ -11,6 +11,10 @@ export interface BloomTableTestHooks {
   BloomTable: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tableHistoryManager: any;
+  // The renderer, for a spec that changes a table's attributes itself.
+  render: (table: HTMLElement) => void;
+  // Sets the table's data-shrink-limit (see ShrinkLimit in src/table-model.ts).
+  setShrinkLimit: (table: HTMLElement, limit: string) => void;
 }
 
 declare global {

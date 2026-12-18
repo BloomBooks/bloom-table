@@ -59,7 +59,7 @@ test.describe("a table re-fits itself when its host narrows", () => {
     ).toBeLessThan(2);
   });
 
-  test("pixel columns keep their ratio when they no longer fit", async ({
+  test("pixel columns keep a floor and share the rest in their ratio when they no longer fit", async ({
     page,
   }) => {
     await page.goto("/demo/ui-harness.html?fixture=narrow-host");
@@ -80,9 +80,12 @@ test.describe("a table re-fits itself when its host narrows", () => {
         `A cell's right edge (${Math.round(right)}) should not be past the table's ` +
           `own (${Math.round(narrow.table)}).`,
       ).toBeLessThanOrEqual(narrow.table + 1);
+    // Each column keeps the 24px floor of a fixed column, and they share the
+    // other 102px in proportion to what each has above that floor, 176 to 76:
+    // 24 + 71.2 and 24 + 30.8.
     expect(
-      narrow.widths[0] / narrow.widths[1],
-      "The columns should still be two to one, which is the ratio they were given.",
-    ).toBeCloseTo(2, 1);
+      narrow.widths.map(Math.round),
+      "The columns should keep their floors and share the rest in proportion above them.",
+    ).toEqual([95, 55]);
   });
 });

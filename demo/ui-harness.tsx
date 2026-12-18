@@ -6,6 +6,8 @@ import ReactDOM from "react-dom/client";
 import MainContent from "./components/MainContent";
 import Toolbar from "./Toolbar";
 import { BloomTable, tableHistoryManager } from "../src/index";
+import { render } from "../src/table-renderer";
+import { setShrinkLimit } from "../src/table-model";
 
 // The e2e specs take these instances from here. A spec that imports library
 // source itself gets a second copy: a dev server running across source edits
@@ -16,6 +18,8 @@ import { BloomTable, tableHistoryManager } from "../src/index";
 (window as unknown as { bloomTableTestHooks?: unknown }).bloomTableTestHooks = {
   BloomTable,
   tableHistoryManager,
+  render,
+  setShrinkLimit,
 };
 
 const BLANK_2x2 = `
