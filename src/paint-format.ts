@@ -23,6 +23,7 @@ import {
 } from "./pulse-highlight";
 import { setPaintFormatExiter } from "./prepare-for-save";
 import { onTranslationsArrived, uiString } from "./ui-strings";
+import { kOverlayZIndex } from "./overlay-z-index";
 
 let paintMode: {
   scope: "cell" | "row" | "column";
@@ -92,7 +93,7 @@ function makePaintFormatBadge(): HTMLDivElement {
     border: "1px solid #bbb",
     borderRadius: "6px",
     boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
-    zIndex: "2147483647",
+    zIndex: kOverlayZIndex,
     boxSizing: "border-box",
     font: "13px/1 system-ui, sans-serif",
     color: "#222",
