@@ -2171,21 +2171,25 @@ function menuSplitCell(cellToActOn?: HTMLElement): void {
 // outerHTML: the live element carries edit-time state (the selection class, the
 // bloom-current-table mark, the pointer-proximity class, minted anchor names),
 // and a paste of that markup would claim to be selected and current.
-function menuCopyTable(): void {
-  const table = getMenuTable();
-  if (!table) return;
+// Returns false when building the copy threw (a host's clipboard copy adjuster
+// may), so nothing was written.
+function copyTableToClipboard(table: HTMLElement): boolean {
   try {
     void navigator.clipboard?.writeText(tableMarkupForClipboard(table));
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function menuCopyTable(): void {
+  const table = getMenuTable();
+  if (table) copyTableToClipboard(table);
 }
 
 function menuCutTable(): void {
   const table = getMenuTable();
-  if (!table) return;
-  try {
-    void navigator.clipboard?.writeText(tableMarkupForClipboard(table));
-  } catch {}
-  removeTable(table);
+  if (table && copyTableToClipboard(table)) removeTable(table);
 }
 
 function menuDeleteTable(): void {
