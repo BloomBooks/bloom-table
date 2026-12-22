@@ -16,6 +16,7 @@ import type {
   BorderStyle,
   BorderWeight,
 } from "./components/BorderControl/logic/types";
+import { kOverlayHighlightZIndex } from "./overlay-z-index";
 
 export type BorderBrush = {
   style: BorderStyle;
@@ -113,7 +114,7 @@ function makePreviewLayer(): HTMLDivElement {
   Object.assign(el.style, {
     position: "absolute",
     pointerEvents: "none",
-    zIndex: "2147483646",
+    zIndex: kOverlayHighlightZIndex,
     boxSizing: "border-box",
   } as CSSStyleDeclaration);
   return el;
