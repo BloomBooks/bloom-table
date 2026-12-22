@@ -2,6 +2,8 @@
 // Usage: const prox = new ProximityDiv(parent, child);
 // Then set prox.setPosition(left, top) to place it. Opacity updates happen on mousemove.
 
+import { kOverlayZIndex } from "./overlay-z-index";
+
 // Internal tuning constants (keep centralized to avoid API churn)
 const ACTIVATION_DISTANCE = 50; // px: outside this, opacity stays at MIN
 const MIN_OPACITY = 0.08; // minimum opacity clamp
@@ -54,7 +56,7 @@ export class ProximityDiv {
       // The wrapper is positioned, so it is the stacking context its child's own
       // z-index is confined to. Without one here, a host's fixed bar over the
       // space above the table (Bloom's Change Layout bar) covers the column pill.
-      zIndex: "2147483647",
+      zIndex: kOverlayZIndex,
     } as CSSStyleDeclaration);
 
     // Ensure the child consumes pointer events and fills the wrapper

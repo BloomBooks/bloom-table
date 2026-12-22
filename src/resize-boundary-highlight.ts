@@ -10,6 +10,7 @@
 // whole menu system.
 
 import { kBloomBlue } from "./constants";
+import { kOverlayHighlightZIndex } from "./overlay-z-index";
 
 // Thick enough to read as a line the pointer is aiming at, thin enough that it
 // does not hide the content on either side of the boundary.
@@ -29,7 +30,7 @@ function ensureHighlightDiv(): HTMLDivElement {
     width: "0px",
     height: "0px",
     pointerEvents: "none",
-    zIndex: "2147483646",
+    zIndex: kOverlayHighlightZIndex,
     display: "none",
     backgroundColor: kBloomBlue,
     opacity: "0.6",

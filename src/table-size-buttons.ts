@@ -190,6 +190,7 @@ import {
   uiString,
   type TableUiStringId,
 } from "./ui-strings";
+import { kMenuZIndex, kOverlayHighlightZIndex, kOverlayZIndex } from "./overlay-z-index";
 
 let installed = false;
 // Unique ID source for anchor names, plus the set of names minted this
@@ -467,7 +468,7 @@ function makeOverlay(
     backgroundColor: "#2D8294",
     color: "#fff",
     boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
-    zIndex: "2147483647",
+    zIndex: kOverlayZIndex,
     cursor: "pointer",
     display: "none",
     alignItems: "center",
@@ -506,7 +507,7 @@ function makeClusterContainer(kind: MenuKind): HTMLDivElement {
   div.setAttribute("data-table-overlay", "cluster");
   Object.assign(div.style, {
     position: "static",
-    zIndex: "2147483647",
+    zIndex: kOverlayZIndex,
     display: "none",
     gap: "6px",
     alignItems: "center",
@@ -1876,7 +1877,7 @@ function openMenu(
   popup.setAttribute("role", "menu");
   Object.assign(popup.style, {
     position: "fixed",
-    zIndex: "2147483647",
+    zIndex: kMenuZIndex,
     minWidth: "200px",
     background: "#fff",
     color: "#222",
@@ -2811,7 +2812,7 @@ function ensureDeletePreviewDiv(): HTMLDivElement {
     width: "0px",
     height: "0px",
     pointerEvents: "none",
-    zIndex: "2147483646", // just below the buttons
+    zIndex: kOverlayHighlightZIndex, // just below the buttons
     display: "none",
   } as CSSStyleDeclaration);
   // Create an SVG with two diagonal lines (red X)
@@ -2915,7 +2916,7 @@ function ensureAddPreviewDiv(): HTMLDivElement {
     width: "0px",
     height: "0px",
     pointerEvents: "none",
-    zIndex: "2147483646",
+    zIndex: kOverlayHighlightZIndex,
     display: "none",
     backgroundColor: kBloomBlue,
     opacity: "0.6",
@@ -3009,7 +3010,7 @@ function ensurePillTargetPreviewDiv(): HTMLDivElement {
     width: "0px",
     height: "0px",
     pointerEvents: "none",
-    zIndex: "2147483646",
+    zIndex: kOverlayHighlightZIndex,
     display: "none",
     border: `${kPillTargetPreviewBorder}px solid ${kBloomBlue}`,
     opacity: "0.6",
