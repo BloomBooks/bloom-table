@@ -6,19 +6,24 @@ import { test, expect, type Page } from "@playwright/test";
 // that the user opens from a pill is not a control, and stays above the host's UI either way.
 
 const kRowPill = '[data-btable-menu-pill="row"]';
+const kHostBoxId = "host-box";
+// The value that the "set" tests give --btable-overlay-z-index.
+const kHostValue = 500;
 
 async function showRowPill(page: Page) {
   await page.locator("#merged-right > .bloom-cell:nth-child(1) [contenteditable]").click();
   await expect(page.locator(kRowPill)).toBeVisible();
 }
 
-// A fixed box of the host's, with the given z-index, laid over the middle of `selector`.
+// A fixed box of the host's, with the given z-index, laid over the middle of `selector`, in place
+// of any box that an earlier call laid.
 async function coverWithHostBox(page: Page, selector: string, zIndex: number) {
   await page.evaluate(
-    ({ selector, zIndex }) => {
+    ({ selector, zIndex, id }) => {
+      document.getElementById(id)?.remove();
       const r = document.querySelector(selector)!.getBoundingClientRect();
       const box = document.createElement("div");
-      box.id = "host-box";
+      box.id = id;
       Object.assign(box.style, {
         position: "fixed",
         left: `${r.left + r.width / 2 - 20}px`,
@@ -30,22 +35,22 @@ async function coverWithHostBox(page: Page, selector: string, zIndex: number) {
       });
       document.body.appendChild(box);
     },
-    { selector, zIndex },
+    { selector, zIndex, id: kHostBoxId },
   );
 }
 
 // What is drawn topmost at the middle of `selector`: "control" when it is that element (or inside
 // it), "host" for the host's box, or the tag of whatever else is there.
 async function topmostAt(page: Page, selector: string): Promise<string> {
-  return page.evaluate((selector) => {
+  return page.evaluate(({ selector, id }) => {
     const el = document.querySelector(selector)!;
     const r = el.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     if (!hit) return "nothing";
     if (el.contains(hit)) return "control";
-    if (hit.id === "host-box") return "host";
+    if (hit.id === id) return "host";
     return hit.tagName;
-  }, selector);
+  }, { selector, id: kHostBoxId });
 }
 
 test.describe("where a host puts the table's controls in the stacking order", () => {
@@ -61,32 +66,38 @@ test.describe("where a host puts the table's controls in the stacking order", ()
     expect(await topmostAt(page, kRowPill), "what is drawn at the row pill").toBe("control");
   });
 
-  test("set, the controls go below the host's UI and stay above the page under them", async ({
-    page,
-  }) => {
-    await page.evaluate(() => document.body.style.setProperty("--btable-overlay-z-index", "500"));
-    await showRowPill(page);
-    await coverWithHostBox(page, kRowPill, 501);
-    expect(
-      await topmostAt(page, kRowPill),
-      "what is drawn at the row pill, under a box of the host's one above the controls' value",
-    ).toBe("host");
+  test.describe("with the variable set", () => {
+    test.beforeEach(async ({ page }) => {
+      await page.evaluate(
+        (value) => document.body.style.setProperty("--btable-overlay-z-index", String(value)),
+        kHostValue,
+      );
+    });
 
-    await page.evaluate(() => document.getElementById("host-box")!.remove());
-    await coverWithHostBox(page, kRowPill, 499);
-    expect(
-      await topmostAt(page, kRowPill),
-      "what is drawn at the row pill, over a box of the host's one below the controls' value",
-    ).toBe("control");
-  });
+    test("set, the controls go below the host's UI and stay above the page under them", async ({
+      page,
+    }) => {
+      await showRowPill(page);
+      await coverWithHostBox(page, kRowPill, kHostValue + 1);
+      expect(
+        await topmostAt(page, kRowPill),
+        "what is drawn at the row pill, under a box of the host's one above the controls' value",
+      ).toBe("host");
 
-  test("set, a menu opened from a pill is still drawn above the host's UI", async ({ page }) => {
-    await page.evaluate(() => document.body.style.setProperty("--btable-overlay-z-index", "500"));
-    await showRowPill(page);
-    await page.locator(kRowPill).click();
-    const menu = "[data-btable-menu]";
-    await expect(page.locator(menu)).toBeVisible();
-    await coverWithHostBox(page, menu, 100000);
-    expect(await topmostAt(page, menu), "what is drawn at the open row menu").toBe("control");
+      await coverWithHostBox(page, kRowPill, kHostValue - 1);
+      expect(
+        await topmostAt(page, kRowPill),
+        "what is drawn at the row pill, over a box of the host's one below the controls' value",
+      ).toBe("control");
+    });
+
+    test("set, a menu opened from a pill is still drawn above the host's UI", async ({ page }) => {
+      await showRowPill(page);
+      await page.locator(kRowPill).click();
+      const menu = "[data-btable-menu]";
+      await expect(page.locator(menu)).toBeVisible();
+      await coverWithHostBox(page, menu, 100000);
+      expect(await topmostAt(page, menu), "what is drawn at the open row menu").toBe("control");
+    });
   });
 });

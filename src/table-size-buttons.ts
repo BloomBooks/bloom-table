@@ -190,7 +190,7 @@ import {
   uiString,
   type TableUiStringId,
 } from "./ui-strings";
-import { kOverlayHighlightZIndex, kOverlayZIndex } from "./overlay-z-index";
+import { kMenuZIndex, kOverlayHighlightZIndex, kOverlayZIndex } from "./overlay-z-index";
 
 let installed = false;
 // Unique ID source for anchor names, plus the set of names minted this
@@ -1877,7 +1877,7 @@ function openMenu(
   popup.setAttribute("role", "menu");
   Object.assign(popup.style, {
     position: "fixed",
-    zIndex: "2147483647",
+    zIndex: kMenuZIndex,
     minWidth: "200px",
     background: "#fff",
     color: "#222",
